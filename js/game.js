@@ -11,6 +11,10 @@ const GameScene = {
       if (b && b.active && !b.down && b.hp > b.maxHp / 2) {
         b.hp = b.maxHp / 2; b.flashT = .15; sfx('hit'); UI.flash('#ffffff', .25); UI.toast('보스 체력 50%');
         if (b.afterDamage) b.afterDamage(); else if (b.onHurt) b.onHurt(0, World.player, {});
+      } else if (b && b.active && !b.down && b.stage3Hp && !b.phase3 && b.hp > b.maxHp * .25) {
+        // 3단계 보스(아르제안): 한 번 더 누르면 체력 25% — 푸른 초월 형태(30% 이하) 확인용
+        b.hp = b.maxHp * .25; b.flashT = .15; sfx('hit'); UI.flash('#ffffff', .25); UI.toast('보스 체력 25% (최종 단계)');
+        if (b.afterDamage) b.afterDamage(); else if (b.onHurt) b.onHurt(0, World.player, {});
       }
     }
     const wasBusy = UI.busy();

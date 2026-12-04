@@ -171,7 +171,7 @@ const World = {
       c.textAlign = 'center'; c.fillStyle = '#9dffb8'; c.font = font(16, true); c.fillText(b.title || '데미우르고스 헬테', W / 2, by - 6); c.textAlign = 'left';
       c.fillStyle = '#16301f'; rrect(c, bx, by + 2, bw, 12, 6); c.fill();
       c.fillStyle = b.phase2 ? '#5dff8f' : '#3fcf6e'; rrect(c, bx, by + 2, Math.max(12, bw * clamp(b.hp / b.maxHp, 0, 1)), 12, 6); c.fill();
-      c.strokeStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.moveTo(bx + bw / 2, by); c.lineTo(bx + bw / 2, by + 16); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.5)'; for (const mk of (b.phaseMarks || [.5])) { c.beginPath(); c.moveTo(bx + bw * mk, by); c.lineTo(bx + bw * mk, by + 16); c.stroke(); }
     }
   },
 
