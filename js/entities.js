@@ -93,7 +93,7 @@ class Player extends Entity {
   update(dt) {
     super.update(dt);
     this.surgeT = Math.max(0, (this.surgeT || 0) - dt); if (this.surgeT <= 0) this.surge = 0;
-    this.boostT = Math.max(0, (this.boostT || 0) - dt); this.dodgeWin = Math.max(0, (this.dodgeWin || 0) - dt);
+    this.boostT = Math.max(0, (this.boostT || 0) - dt); this.dodgeWin = Math.max(0, (this.dodgeWin || 0) - dt); this.perfectCD = Math.max(0, (this.perfectCD || 0) - dt); this.dropT = Math.max(0, (this.dropT || 0) - dt);
     // 보조 모듈: 방벽 · 수리 · 크림치즈허니
     const fighting = (World.mode === 'battle' || World.mode === 'bossrush') && !this.downed;
     if (Mods.has('barrier') && fighting) { if (!this.barrier) { this.barrierT = (this.barrierT ?? 15) - dt; if (this.barrierT <= 0) { this.barrier = true; this.barrierT = 15; sfx('open'); } } } else this.barrier = false;
@@ -167,6 +167,11 @@ class Player extends Entity {
     }
     if (want && !this.atk && !this.aim) this.face = want;
 
+    // 하향 점프: 공중에 뜬 발판 위에서 ↓ + 점프
+    if (ctl && this.jumpBuf > 0 && I.held('down') && this.onGround && this.onOneway()) {
+      this.dropT = .22; this.y += 3; this.vy = 160; this.onGround = false; this.coyote = 0; this.jumpBuf = 0; sfx('step');
+      Particles.burst(this.cx, this.feet, 5, { color: '#cbb', max: 70, g: 300 });
+    }
     // 점프 · 더블점프 · 활공
     if (this.onGround) { this.coyote = .1; this.jumpsUsed = 0; this.airDash = Mods.has('blink') ? 2 : 1; this.glideArmed = false; }
     else this.coyote -= dt;
@@ -251,13 +256,20 @@ class Player extends Entity {
       }
     }
 
-    moveBody(this, dt);
+    moveBody(this, dt, { dropThrough: this.dropT > 0 });
     if (this.onGround && Math.abs(this.vx) > 50) { this.stepT -= dt; if (this.stepT <= 0) { this.stepT = .26; sfx('step'); } }
     if (this.onGround && !this.wasGround && this.lastVy > 400) { sfx('land'); Particles.burst(this.cx, this.feet, 5, { color: '#bba', max: 80 }); }
     this.wasGround = this.onGround; this.lastVy = this.vy;
     // 화면 밖으로 떨어짐 방지
     if (this.y > World.lv.h + 200) { this.x = World.lastSafe.x; this.y = World.lastSafe.y - 80; this.vy = 0; }
     if (this.onGround) World.lastSafe = { x: this.x, y: this.y };
+  }
+  // 얇은 발판(one-way) 위에만 서 있는지 (단단한 바닥 위가 아니어야 한다)
+  onOneway() {
+    const f = this.y + this.h;
+    for (const s of World.solids) if (this.x + this.w > s.x && this.x < s.x + s.w && Math.abs(f - s.y) < 3) return false;
+    for (const s of World.oneway) if (this.x + this.w > s.x && this.x < s.x + s.w && Math.abs(f - s.y) < 3) return true;
+    return false;
   }
   // 조준 취소 (대시 · 피격) → 짧은 쿨다운만 남김
   cancelAim() { if (this.aim) { this.aim = null; this.skillCD = this.skillMax = .25; } }
@@ -306,10 +318,15 @@ class Player extends Entity {
     c.restore();
   }
   damage(dmg, from) {
-    if (this.invT > 0 && this.dodgeWin > 0 && Mods.has('shadow') && !this.dead && World.mode !== 'peace' && !(World.slowT > 0)) {
-      // 그림자 회피: 대시 무적 중에 공격을 흘려보냄
-      World.slowT = 1; this.boostT = Math.max(this.boostT, 1.6); this.dodgeWin = 0;
-      sfx('blink'); UI.flash('#6a4dff', .25); UI.bubble(this, '그림자 회피!', 1);
+    if (this.invT > 0 && this.dodgeWin > 0 && !this.dead && World.mode !== 'peace' && !(World.slowT > 0)) {
+      this.dodgeWin = 0;
+      if (Mods.has('shadow')) { // 그림자 회피 모듈: 더 오래 느려지고 피해 2배
+        World.slowT = 1; this.boostT = Math.max(this.boostT, 1.6);
+        sfx('blink'); UI.flash('#6a4dff', .25); UI.bubble(this, '그림자 회피!', 1);
+      } else if (!(this.perfectCD > 0)) { // 기본: 대시로 공격을 아슬아슬하게 피하면 순간적으로 시간이 느려진다
+        World.slowT = .7; this.perfectCD = 1.5;
+        sfx('blink'); UI.flash('#5ff3ff', .2); UI.bubble(this, '회피!', .8);
+      }
     }
     if (this.invT > 0 || this.dead || this.hidden || World.mode === 'peace') return false;
     if (this.barrier) { // 부유석 방벽이 피해를 막음
@@ -541,10 +558,32 @@ class Teus extends Entity {
 class NPC extends Entity {
   constructor(who, x, feetY, face = 1, extra = {}) { super(x - 12, feetY - 60, 24, 60); this.who = who; this.face = face; this.extra = extra; this.look = { ...NPC_LOOK[who], ...extra }; }
   bubblePos() { return { x: this.cx, y: this.y - (this.look.sit ? 10 : 20) }; }
+  // 대화: npc.talk = [[[화자, 대사], ...], ...] (여러 번 말을 걸면 다음 대화가 나오고, 끝까지 가면 처음부터 반복)
+  update(dt) {
+    super.update(dt);
+    const p = World.player;
+    this.near = !!(this.talk && !this.hidden && !this.talking && p && p.ctrl && !UI.busy() && Math.abs(p.cx - this.cx) < 90 && Math.abs(p.feet - this.feet) < 80);
+    if (this.near && Input.hit('interact')) { for (const k of KEYMAP.interact) Input.pressed[k] = false; this.startTalk(); }
+  }
+  startTalk() {
+    const p = World.player, key = 'talk_' + this.who;
+    const n = G.flags[key] = (G.flags[key] || 0) + 1;
+    const round = this.talk[(n - 1) % this.talk.length], baseFace = this.face;
+    this.talking = true; p.ctrl = false; p.vx = 0; p.atk = null; p.face = this.cx > p.cx ? 1 : -1; this.face = -p.face; sfx('confirm');
+    Script.run(async () => {
+      for (const [who, text] of round) await UI.say(who, text);
+      p.ctrl = true; this.talking = false; this.face = baseFace;
+    });
+  }
   draw(c) {
     if (this.hidden) return;
     drawShadow(c, this.cx, this.feet);
     drawChibi(c, this.cx, this.feet, this.face, this.look, this.t + this.x);
+    if (this.near) {
+      const y = this.feet - 104 + Math.sin(this.t * 5) * 2;
+      drawKey(c, this.cx - 28, y, 'E', 30);
+      c.fillStyle = '#e8fdff'; c.font = font(13, true); c.fillText('대화', this.cx + 8, y + 19);
+    }
   }
 }
 

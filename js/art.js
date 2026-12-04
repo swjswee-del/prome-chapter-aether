@@ -187,9 +187,6 @@ function drawTeus(c, x, y, t, o = {}) {
   const g = c.createRadialGradient(0, 14, 0, 0, 14, 16);
   g.addColorStop(0, red ? 'rgba(255,80,80,.8)' : 'rgba(95,243,255,.8)'); g.addColorStop(1, 'rgba(95,243,255,0)');
   c.fillStyle = g; ell(c, 0, 16, 10, 12 + Math.sin(t * 20) * 2); c.fill();
-  // 꼬리 리본
-  c.strokeStyle = '#f2c14e'; c.lineWidth = 3; c.lineCap = 'round';
-  c.beginPath(); c.moveTo(-8, 4); c.quadraticCurveTo(-18, 8 + Math.sin(t * 6) * 4, -24, 4 + Math.sin(t * 6 + 1) * 6); c.stroke();
   // 몸통
   c.fillStyle = red ? '#ffb3b3' : PAL.teus; ell(c, 0, 2, 12, 11); c.fill();
   c.strokeStyle = 'rgba(0,0,0,.15)'; c.lineWidth = 1; c.stroke();

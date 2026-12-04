@@ -24,10 +24,14 @@ LEVELS.A3 = { ...LEVELS.A1, spawn: { x: 1600, face: -1 }, drawProps: (c, t) => d
 // ----- 숨겨진 방 (B) -----
 LEVELS.B1 = {
   name: '회의장 안쪽 숨겨진 방', w: 1800, h: 720, ground: GY, groundSegs: [[0, 480], [1120, 1800]], theme: 'hidden', music: 'base', dark: 1,
-  spawn: { x: 1700, face: -1 }, solids: [[0, -100, 1800, 130]],
+  spawn: { x: 1700, face: -1 }, solids: [[0, -100, 1800, 130], [756, 340, 88, 40]], // 패스키 받침 블록
   winds: [{ x: 480, y: 40, w: 640, h: 720, power: 2400, max: 300 }, { x: 480, y: 520, w: 640, h: 600, power: 2600, max: 320, always: 4500 }],
   lights: [{ x: 800, y: 300, r: 110, a: .7 }],
-  drawProps: (c, t) => { drawCrate(c, 120, GY - 48, 56, 48); drawCrate(c, 180, GY - 36, 40, 36); drawCrate(c, 1500, GY - 44, 52, 44); },
+  drawProps: (c, t) => {
+    // 패스키 받침 블록 (바위 단상 + 금색 테두리 · 위쪽에 희미한 빛)
+    c.fillStyle = '#4a4458'; c.fillRect(756, 340, 88, 40); c.fillStyle = '#5d566f'; c.fillRect(756, 340, 88, 8); c.fillStyle = '#e9c46a'; c.fillRect(756, 340, 88, 3);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(756, 372, 88, 8);
+    drawCrate(c, 120, GY - 48, 56, 48); drawCrate(c, 180, GY - 36, 40, 36); drawCrate(c, 1500, GY - 44, 52, 44); },
 };
 
 // ----- 복도 (C) -----
@@ -97,10 +101,31 @@ function keyIcon(keys) { return (c, x, y) => { let tw = keys.reduce((s, k) => s 
 const SCRIPTS = {};
 
 // --- 1씬: 회의장 (TUTO_A_01) ---
+// 회의장 NPC: 가까이 가서 E를 누르면 대화 (말을 걸 때마다 다른 대화가 3회 이상 이어진다)
+const MEETING_TALK = {
+  eon: [
+    [['eon', '프로메, 출발하기 전에 마지막으로 짐은 점검했니?'], ['prome', '응. 나르텍스도, 부츠도 다 챙겼어.'], ['eon', '그래. 네 나르텍스는 엘륨이 밤새 손봐 준 거란다. 고맙다고 한마디 해 주렴.']],
+    [['eon', '제니스는 처음 가 보는 곳이지? 나디르와는 전혀 다른 세계일 거야.'], ['prome', '하늘 위에 떠 있는 섬이라니... 아직도 잘 상상이 안 돼.'], ['eon', '밝고 평화로워 보여도 방심하지 마. 그 아래에서 우리가 어떻게 살아왔는지, 잊지 말고.']],
+    [['eon', '무슨 일이 생기면 무전을 켜 두렴. 내가 항상 듣고 있을게.'], ['prome', '응. 걱정 마, 에온.'], ['eon', '잘 다녀오렴, 프로메. ...꼭 돌아와야 한다.']],
+  ],
+  arron: [
+    [['arron', '...또 왔어? 아직 안 갔네.'], ['prome', '마지막으로 인사하려고. 아르온은 뭐 하고 있었어?'], ['arron', '제니스 감시 기록 정리. 판도라 공장 신호가 일주일째 이상해.']],
+    [['arron', '헬테라는 이름 알지? 데미우르고스 중에서 유일하게 나디르에 자주 내려오는 사람.'], ['prome', '아이들한테 옛날이야기 해 주는 아저씨?'], ['arron', '그 사람도 결국 제니스 쪽이야. 너무 믿지는 마. ...그렇다고 너무 의심하지도 말고.']],
+    [['arron', '저격총은 건드리지 마. 장전돼 있어.'], ['prome', '안 만져! 그냥 멋있어서 본 거야.'], ['arron', '...몸조심해. 팀원 하나하나 다 보고 있으니까, 안 돌아오면 가만 안 둬.']],
+  ],
+  elyum: [
+    [['elyum', '어, 그러니까 이거는... 프로메! 나르텍스 상태는 괜찮아?'], ['prome', '응, 아주 좋아. 우산 펼 때 소리도 조용해졌어.'], ['elyum', '다, 다행이다. 밤새 펄스스톤 출력을 세 번이나 다시 맞췄거든.']],
+    [['elyum', '펄스스톤은 나디르 지하에서만 자라는 살아 있는 광물이야. 안에 에너지를 품고 있지.'], ['prome', '그래서 제니스가 나디르 위에 떠 있는 거구나.'], ['elyum', '아, 아마도... 그래서 우리 장비에도 쓰는 거고. 그 힘이 우리 편이 될 수도 있어.']],
+    [['elyum', '테우스가 말썽 피우면 머리를 톡 쳐 줘. 가끔 대사 알고리즘이 꼬이거든.'], ['prome', '푸훗, 기억해 둘게.'], ['elyum', '그, 그리고 크리온이 많이 기다릴 거야. 같이 놀아 주겠다고 약속했잖아.']],
+  ],
+};
+function addMeetingNPCs() {
+  const list = [new NPC('arron', 300, GY - 40, 1, { sit: true }), new NPC('eon', 560, GY, 1), new NPC('elyum', 905, GY - 6, 1)];
+  for (const n of list) { n.talk = MEETING_TALK[n.who]; World.add(n); }
+  return list;
+}
 SCRIPTS.A1 = async () => {
-  World.add(new NPC('arron', 300, GY - 40, 1, { sit: true }));
-  World.add(new NPC('eon', 560, GY, 1));
-  World.add(new NPC('elyum', 905, GY - 6, 1));
+  addMeetingNPCs();
   lock(true); UI.cinemaTarget = 1;
   await wait(.6);
   await say('sys', '제니스의 판도라 공장이 평소와 다른 낌새를 보인 지 일주일째가 지났다.');
@@ -114,14 +139,15 @@ SCRIPTS.A1 = async () => {
   UI.cinemaTarget = 0;
   await UI.infoBox({ title: '테우스', en: 'Teus', icon: teusIcon, body: '아다마스의 엘륨이 만든 AI 로봇 길잡이.\n프로메의 곁을 떠다니며 길을 안내하고, 중요한 물건을 스캔해 알려준다.' });
   await say('teus', '일단 회의장 안쪽으로 가 보자.');
-  UI.hint = [['← →', '이동'], ['Esc', '일시정지']];
+  UI.hint = [['← →', '이동'], ['E', '가까이에서 대화'], ['Esc', '일시정지']];
+  Script.run(async () => { await wait(1.2); UI.bubble(T(), '가기 전에 친구들한테 말을 걸어 봐도 좋아! 가까이 가서 E!', 4.5); });
   wrongWayWatcher(1500);
   await goEdge('left', 'B1');
 };
 
 // --- 2씬: 숨겨진 방 (TUTO_B_01) ---
 SCRIPTS.B1 = async () => {
-  const key = World.add(new Pickup(800, 300, 'passkey', { auto: true, onTake: () => { G.flags.passkey = true; sfx('pickup'); UI.toast('비행선 패스키 획득', '제니스행 비행선에 탑승할 수 있는 열쇠'); World.lights = []; } }));
+  const key = World.add(new Pickup(800, 312, 'passkey', { auto: true, onTake: () => { G.flags.passkey = true; sfx('pickup'); UI.toast('비행선 패스키 획득', '제니스행 비행선에 탑승할 수 있는 열쇠'); World.lights = []; } }));
   lock(true);
   await wait(.4);
   await say('teus', '윽, 껌껌해.');
@@ -156,9 +182,7 @@ SCRIPTS.B1 = async () => {
 
 // --- 3씬: 회의장 (TUTO_A_02, 이동 스테이지) ---
 SCRIPTS.A2 = async () => {
-  World.add(new NPC('arron', 300, GY - 40, 1, { sit: true }));
-  World.add(new NPC('eon', 560, GY, 1));
-  World.add(new NPC('elyum', 905, GY - 6, 1));
+  addMeetingNPCs();
   UI.quest = { text: '훈련장으로 이동' }; UI.hint = null;
   Script.run(async () => { await until(() => P().x > 480); UI.bubble(World.ents[1], '조심히 다녀오렴.', 2.5); await until(() => P().x > 860); UI.bubble(World.ents[2], '어, 그러니까 이거는... 아, 아니야! 다녀와!', 2.6); });
   await goEdge('right', 'C1');
@@ -184,16 +208,21 @@ SCRIPTS.C1 = async () => {
 
 // --- 훈련장 낙하물 (대시 튜토리얼) ---
 class FallingPart extends Entity {
-  constructor(x) { super(x - 32, -80, 64, 44); this.vy = 230; this.dashed = false; this.hitP = false; this.landed = false; this.rot = rand(0, 6); }
+  constructor(x) { super(x - 32, -80, 64, 44); this.vy = 640; this.dashed = false; this.dodged = false; this.hitP = false; this.landed = false; this.locked = false; this.rot = rand(0, 6); }
   update(dt) {
     super.update(dt); if (this.landed) { this.lt += dt; if (this.lt > .5) this.dead = true; return; }
-    this.y += this.vy * dt; this.rot += dt * 1.5;
     const p = P();
-    if (!this.hitP && overlap(this, p)) { if (p.damage(0, this)) this.hitP = true; }
+    // 플레이어를 따라 내려오다가, 충돌 0.5초 전에 위치를 고정한다 (이때부터 대시로 피해야 한다)
+    if (!this.locked) {
+      this.x = lerp(this.x, p.cx - this.w / 2, 1 - Math.pow(.0001, dt));
+      if (this.y + this.h >= GY - this.vy * .5) { this.locked = true; sfx('warn'); }
+    }
+    this.y += this.vy * dt; this.rot += dt * 2.5;
+    if (!this.hitP && overlap(this, p)) { if (p.damage(0, this)) this.hitP = true; else if (p.dodgeWin > 0 || p.dashT > 0) this.dodged = true; }
     if (this.y + this.h >= GY) { this.y = GY - this.h; this.landed = true; this.lt = 0; sfx('land'); World.shake(3, .1); Particles.burst(this.cx, GY, 12, { color: '#8a93a3', g: 500, max: 200 }); this.onLand && this.onLand(this); }
   }
   draw(c) {
-    if (!this.landed) { const k = clamp((this.y + 80) / (GY + 40), 0, 1); c.fillStyle = `rgba(255,60,80,${.2 + k * .4})`; ell(c, this.cx, GY, 20 + 30 * k, 6); c.fill(); }
+    if (!this.landed) { const k = clamp((this.y + 80) / (GY + 40), 0, 1), lk = this.locked ? 1 : 0; c.fillStyle = `rgba(255,${lk ? 40 : 90},${lk ? 60 : 110},${.2 + k * .4 + lk * .25})`; ell(c, this.cx, GY, 20 + 30 * k + lk * 8, 6 + lk * 2); c.fill(); }
     c.save(); c.globalAlpha = this.landed ? 1 - this.lt * 2 : 1; c.translate(this.cx, this.cy); c.rotate(Math.sin(this.rot) * .3);
     c.fillStyle = '#7a8291'; rrect(c, -26, -14, 40, 26, 4); c.fill();
     c.fillStyle = '#a7afbd'; c.beginPath(); c.arc(14, -4, 14, 0, Math.PI * 2); c.fill();
@@ -226,10 +255,10 @@ SCRIPTS.D1 = async () => {
   await say('teus', '위에서 떨어지는 거, 대시로 피해 봐!');
   lock(false); UI.hint = [['← →', '이동'], ['Shift', '대시']];
   let n = 0; UI.quest = { text: '대시로 낙하물 피하기', n, max: 3 };
-  World.onPlayerDash = () => { for (const e of World.ents) if (e instanceof FallingPart && !e.landed && e.y > -40) e.dashed = true; };
+  World.onPlayerDash = () => { for (const e of World.ents) if (e instanceof FallingPart && !e.landed && e.locked) e.dashed = true; }; // 위치가 고정된 뒤에 대시해야 인정
   while (n < 3) {
     const part = World.add(new FallingPart(clamp(P().cx + rand(-20, 20), 120, 1480)));
-    part.onLand = f => { if (f.dashed && !f.hitP) { n++; UI.quest.n = n; sfx('confirm'); } else if (!f.hitP) UI.bubble(T(), 'Shift로 대시해서 피해 봐!', 1.8); };
+    part.onLand = f => { if ((f.dashed || f.dodged) && !f.hitP) { n++; UI.quest.n = n; sfx('confirm'); } else if (!f.hitP) UI.bubble(T(), '빨간 표시가 짙어지면 Shift로 대시해서 피해 봐!', 2.2); };
     await until(() => part.dead);
     await wait(.25);
   }
@@ -273,7 +302,7 @@ SCRIPTS.D1 = async () => {
   sfx('open');
   World.oneway.push({ x: 640, y: 480, w: 150, h: 14 }, { x: 880, y: 300, w: 180, h: 14, goal: true });
   UI.flash('#5ff3ff', .3);
-  lock(false); arrow('right'); UI.hint = [['Space', '점프'], ['Space ×2', '더블 점프']];
+  lock(false); arrow('right'); UI.hint = [['Space', '점프'], ['Space ×2', '더블 점프'], ['↓ + Space', '발판 아래로']];
   UI.quest = { text: '더블 점프로 빛나는 발판에 오르기' };
   await until(() => P().onGround && Math.abs(P().feet - 300) < 3 && P().cx > 880);
   arrow(null); UI.quest = null; sfx('clear');
