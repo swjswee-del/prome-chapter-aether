@@ -231,7 +231,7 @@
       // 3단계: 100~60% 옥좌 → 60~30% 강림(지상전) → 30% 이하 푸른 초월 형태
       this.phase3 = false; this.form = 0; this.zs = []; this.zq = []; this.zqT = 0; this.after = []; this.decor = []; this.finaleDone = false;
       this.phaseMarks = [.6, .3]; this.stage3Hp = .3; this.shock = null; World.argeanStage = 1;
-      this.zb = []; this.eagles = []; this.need = 4; this.dodged = 0; this.fireT = 1; this.holdT = 0; this.wp = null; this.fx = x; this.fy = feetY - 44; this.spentDur = 7.5;
+      this.zb = []; this.eagles = []; this.need = 5; this.dodged = 0; this.fireT = 1; this.holdT = 0; this.wp = null; this.fx = x; this.fy = feetY - 44; this.spentDur = 4; this.orbs = [];
       this.face = -1;
       this.syncSeat();
     }
@@ -261,7 +261,7 @@
     die() {
       this.hp = 0; this.down = true; this.active = false;
       this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.thrust = null;
-      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = [];
+      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.orbs = [];
       if (!this.phase2) { this.phase2 = true; this.throneOn = false; this.landGround(); }
       this.setState('down');
       this.flashT = .4; UI.flash('#ffffff', .7);
@@ -301,11 +301,32 @@
       if (this.st > 2.5) this.startFly();
     }
 
-    // 번개 독수리 2마리: 높이 선회하다가 내리꽂거나(급강하) 가로로 훑고 지나간다
+    shootOrb(e) {
+      const p = World.player; if (!p) return;
+      const ang = Math.atan2(p.cy - e.y, p.cx - e.x), sp = 340 + this.need * 8;
+      this.orbs.push({ x: e.x + (e.face || 1) * 26, y: e.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, r: 15, hit: false });
+      zap(false);
+    }
+    updateOrbs(dt) {
+      const p = World.player, a = this.arena, gy = this.gy;
+      for (const o of this.orbs) {
+        o.t += dt; o.x += o.vx * dt; o.y += o.vy * dt;
+        if (!o.hit && p && overlap({ x: o.x - o.r, y: o.y - o.r, w: o.r * 2, h: o.r * 2 }, p)) { if (p.damage(1, { cx: o.x })) { o.hit = true; o.t = 9; Particles.burst(o.x, o.y, 8, { color: BOLT, glow: true, max: 240 }); } }
+        if (o.y >= gy - 4) { o.t = 9; Particles.burst(o.x, gy - 4, 8, { color: BOLT, glow: true, max: 220, g: 400 }); }
+        if (o.x < a.x0 - 80 || o.x > a.x1 + 80 || o.y < -120) o.t = 9;
+      }
+      this.orbs = this.orbs.filter(o => o.t < 5);
+    }
+
+    // 번개 독수리 2마리: 프로메 주변을 천천히 선회하며 번개 구체를 쏘고, 급강하하거나 내리꽂거나(급강하) 가로로 훑고 지나간다
     updateEagles(dt) {
       const a = this.arena, gy = this.gy, p = World.player, mid = (a.x0 + a.x1) / 2;
       const away = this.state === 'fall' || this.state === 'spent' || this.state === 'awaken' || this.down;
-      const orbitPos = th => ({ x: mid + Math.cos(th) * (a.x1 - a.x0) * .36, y: gy - 370 + Math.sin(th * 2) * 46 });
+      if (away) this.orbs = [];
+      // 프로메가 다니는 곳 주변을 천천히 선회 (플레이어를 따라 느리게 따라온다)
+      this.eC = this.eC || { x: p ? p.cx : mid, y: p ? p.cy : gy - 40 };
+      if (p) { const kk = 1 - Math.pow(.35, dt); this.eC.x = lerp(this.eC.x, p.cx, kk); this.eC.y = lerp(this.eC.y, p.cy, kk); }
+      const orbitPos = (th, i = 0) => ({ x: clamp(this.eC.x + Math.cos(th) * (250 + i * 50), a.x0 + 40, a.x1 - 40), y: clamp(this.eC.y - 50 + Math.sin(th * 2) * 46, gy - 330, gy - 70) });
       for (const e of this.eagles) {
         e.t += dt; e.flap += dt * (e.state === 'dive' ? 5 : 12);
         if (away && e.state !== 'away') { e.state = 'away'; e.t = 0; }
@@ -313,9 +334,13 @@
         const box = { x: e.x - 28, y: e.y - 16, w: 56, h: 32 };
         switch (e.state) {
           case 'away': e.y -= 380 * dt; e.a = Math.max(0, e.a - dt * 2); break;
-          case 'enter': { e.th += dt * .7 * (e.i ? -1 : 1); const o = orbitPos(e.th), k = 1 - Math.pow(.03, dt); e.face = o.x > e.x ? 1 : -1; e.x = lerp(e.x, o.x, k); e.y = lerp(e.y, o.y, k); e.a = Math.min(1, e.a + dt * 1.5); if (e.t > 1.3) { e.state = 'orbit'; e.timer = 2.4 + e.i * 2.2; } break; }
+          case 'enter': { e.th += dt * .5 * (e.i ? -1 : 1); const o = orbitPos(e.th, e.i), k = 1 - Math.pow(.03, dt); e.face = o.x > e.x ? 1 : -1; e.x = lerp(e.x, o.x, k); e.y = lerp(e.y, o.y, k); e.a = Math.min(1, e.a + dt * 1.5); if (e.t > 1.3) { e.state = 'orbit'; e.timer = 4 + e.i * 2.2; } break; }
           case 'orbit': {
-            e.th += dt * .7 * (e.i ? -1 : 1); const o = orbitPos(e.th); e.face = o.x > e.x ? 1 : -1; e.x = o.x; e.y = o.y;
+            e.th += dt * .5 * (e.i ? -1 : 1); const o = orbitPos(e.th, e.i), k = 1 - Math.pow(.15, dt); e.face = o.x > e.x ? 1 : -1; e.x = lerp(e.x, o.x, k); e.y = lerp(e.y, o.y, k);
+            if (!e.hit && p && overlap(box, p)) { if (p.damage(1, { cx: e.x })) e.hit = true; } else if (e.hit && !(p && overlap(box, p))) e.hit = false;
+            // 2~4초마다 번개 구체 방출 (0.4초 충전)
+            if (this.state === 'fly') { e.orbT -= dt; if (e.orbT <= 0 && e.charge <= 0) e.charge = .4; }
+            if (e.charge > 0) { e.charge -= dt; if (e.charge <= 0) { this.shootOrb(e); e.orbT = rand(2, 4); } }
             if (this.state === 'fly' && this.holdT <= 0) e.timer -= dt;
             if (e.timer <= 0) {
               e.t = 0;
@@ -327,12 +352,12 @@
           case 'dtele': {
             if (e.t < .4 && p) e.tx = p.cx;
             const k = 1 - Math.pow(.001, dt); e.x = lerp(e.x, e.tx, k); e.y = lerp(e.y, gy - 330, 1 - Math.pow(.01, dt)); e.face = sign(e.tx - e.x) || e.face;
-            if (e.t >= .75) { e.state = 'dive'; e.t = 0; sfx('blink'); }
+            if (e.t >= .6) { e.state = 'dive'; e.t = 0; sfx('blink'); }
             break;
           }
           case 'dive': {
             const dx = e.tx - e.x, dy = gy - 26 - e.y, d = Math.hypot(dx, dy) || 1;
-            e.x += dx / d * 1250 * dt; e.y += dy / d * 1250 * dt; e.face = dx >= 0 ? 1 : -1;
+            e.x += dx / d * 1400 * dt; e.y += dy / d * 1400 * dt; e.face = dx >= 0 ? 1 : -1;
             if (!e.hit && p && overlap(box, p)) { if (p.damage(2, { cx: e.x })) e.hit = true; }
             if (d < 34 || e.y >= gy - 30) {
               zap(true); World.shake(5, .18); Particles.burst(e.x, gy - 4, 16, { color: BOLT, glow: true, max: 300, g: 500 });
@@ -341,14 +366,14 @@
             }
             break;
           }
-          case 'stele': e.x = e.side < 0 ? a.x0 - 10 : a.x1 + 10; e.y = e.hy; e.face = -e.side; if (e.t >= .9) { e.state = 'swoop'; e.t = 0; sfx('blink'); } break;
+          case 'stele': e.x = e.side < 0 ? a.x0 - 10 : a.x1 + 10; e.y = e.hy; e.face = -e.side; if (e.t >= .7) { e.state = 'swoop'; e.t = 0; sfx('blink'); } break;
           case 'swoop': {
-            e.x += -e.side * 950 * dt; e.y = e.hy + Math.sin(e.t * 14) * 5; e.face = -e.side;
+            e.x += -e.side * 1050 * dt; e.y = e.hy + Math.sin(e.t * 14) * 5; e.face = -e.side;
             if (!e.hit && p && overlap(box, p)) { if (p.damage(2, { cx: e.x })) e.hit = true; }
             if ((e.side < 0 && e.x > a.x1 + 70) || (e.side > 0 && e.x < a.x0 - 70)) { e.state = 'rise'; e.t = 0; e.hit = false; }
             break;
           }
-          case 'rise': { e.th += dt * .7 * (e.i ? -1 : 1); const o = orbitPos(e.th), k = 1 - Math.pow(.04, dt); e.face = o.x > e.x ? 1 : -1; e.x = lerp(e.x, o.x, k); e.y = lerp(e.y, o.y, k); if (e.t > 1.1) { e.state = 'orbit'; e.timer = rand(4, 5.5); } break; }
+          case 'rise': { e.th += dt * .5 * (e.i ? -1 : 1); const o = orbitPos(e.th, e.i), k = 1 - Math.pow(.04, dt); e.face = o.x > e.x ? 1 : -1; e.x = lerp(e.x, o.x, k); e.y = lerp(e.y, o.y, k); if (e.t > 1.1) { e.state = 'orbit'; e.timer = rand(5, 7); } break; }
         }
       }
     }
@@ -454,9 +479,9 @@
         z.t += dt;
         if (z.state === 'tele') {
           z.cx = this.cx + this.face * 14; z.cy = this.cy - 12;
-          if (p && z.t < z.tele * .65) z.lockAng = Math.atan2(p.cy - z.cy, p.cx - z.cx);
+          if (p && z.t < z.tele * .8) z.lockAng = Math.atan2(p.cy - z.cy, p.cx - z.cx);
           z.ang = z.lockAng + z.off;
-          if (z.t >= z.tele) { z.state = 'fly'; z.t = 0; const sp = 760 + this.need * 14; z.vx = Math.cos(z.ang) * sp; z.vy = Math.sin(z.ang) * sp; zap(false); }
+          if (z.t >= z.tele) { z.state = 'fly'; z.t = 0; const sp = 900 + this.need * 20; z.vx = Math.cos(z.ang) * sp; z.vy = Math.sin(z.ang) * sp; zap(false); }
         } else if (z.state === 'fly') {
           z.cx += z.vx * dt; z.cy += z.vy * dt;
           const obj = { x: z.cx, y: z.cy - z.h / 2, w: z.w, h: z.h };
@@ -468,6 +493,7 @@
       for (const z of this.zb) if (z.state === 'done') { z.vol.done++; if (z.vol.done >= z.vol.n && !z.vol.hit && !z.vol.counted) { z.vol.counted = true; this.dodged++; sfx('confirm'); } }
       this.zb = this.zb.filter(z => z.state !== 'done');
       if (this.eagles.length) this.updateEagles(dt);
+      if (this.orbs.length) this.updateOrbs(dt);
       // 번개창 찌르기 판정
       const th = this.thrust;
       if (th && th.active && !this.hitDone && p && overlap(th.box, p)) { if (p.damage(2, this)) this.hitDone = true; }
@@ -492,7 +518,7 @@
 
     // ----- 3단계: 푸른 초월 형태 -----
     startAwaken() {
-      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = [];
+      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.orbs = [];
       this.cast = false; this.glow = false; this.spear = undefined; this.alpha = 1; this.ghost = null; this.awSaid = false; this.decorT = 0;
       this.setState('awaken'); this.invul = true; sfx('quake'); World.shake(6, 1);
     }
@@ -507,10 +533,12 @@
     pendingVolleys() { return new Set(this.zb.map(z => z.vol)).size; }
     // Z자 번개 투척: 충전(약 0.7초, 조준선 표시) → 프로메 쪽으로 직선 비행
     castZ() {
-      const n = this.need >= 7 ? (Math.random() < .6 ? 3 : 2) : this.need >= 6 ? (Math.random() < .5 ? 2 : 1) : (Math.random() < .3 ? 2 : 1);
-      const vol = { n, done: 0, hit: false, counted: false }, off = n === 3 ? [-.34, 0, .34] : n === 2 ? [-.17, .17] : [0];
-      for (let i = 0; i < n; i++) this.zb.push({ vol, off: off[i], t: 0, tele: .7, state: 'tele', cx: this.cx, cy: this.cy, w: 96, h: 108, vx: 0, vy: 0, lockAng: 0, hit: false });
-      this.holdT = .85; sfx('warn'); hum();
+      const stream = this.need >= 6 && Math.random() < .35;
+      const n = stream ? 3 : (this.need >= 7 ? (Math.random() < .65 ? 3 : 2) : this.need >= 5 ? (Math.random() < .55 ? 2 : 1) : (Math.random() < .3 ? 2 : 1));
+      const vol = { n, done: 0, hit: false, counted: false }, off = stream ? [0, 0, 0] : n === 3 ? [-.34, 0, .34] : n === 2 ? [-.17, .17] : [0];
+      // 팬: 한꺼번에 부채꼴로 / 연사: 같은 방향으로 0.3초 간격 3연속
+      for (let i = 0; i < n; i++) this.zb.push({ vol, off: off[i], t: 0, tele: .55 + (stream ? i * .3 : 0), state: 'tele', cx: this.cx, cy: this.cy, w: 96, h: 108, vx: 0, vy: 0, lockAng: 0, hit: false });
+      this.holdT = stream ? 1.15 : .7; sfx('warn'); hum();
     }
     startSpent() {
       this.zb = []; this.cast = false; this.fy0 = this.fy; this.setState('fall');
@@ -518,7 +546,7 @@
     }
     mkEagles() {
       const a = this.arena, mid = (a.x0 + a.x1) / 2;
-      return [0, 1].map(i => ({ i, x: i ? a.x1 : a.x0, y: -90, state: 'enter', t: 0, th: i * Math.PI, timer: 3 + i * 2.4, a: 0, face: 1, flap: rand(0, 6), tx: mid, hy: 0, side: 1, hit: false }));
+      return [0, 1].map(i => ({ i, x: i ? a.x1 : a.x0, y: -90, state: 'enter', t: 0, th: i * Math.PI, timer: 5 + i * 2.5, orbT: 1.6 + i * 1.2, charge: 0, a: 0, face: 1, flap: rand(0, 6), tx: mid, hy: 0, side: 1, hit: false }));
     }
     // 마지막 심판: 아레나 전체에 Z 번개를 내리꽂고, 한 곳만 안전하다
     startFinale() {
@@ -666,17 +694,17 @@
             this.cast = false;
             const lo = { x0: a.x0 + 80, x1: a.x1 - 80, y0: this.gy - 440, y1: this.gy - 220 };
             if (!this.wp || Math.hypot(this.wp.x - this.fx, this.wp.y - this.fy) < 26) this.wp = { x: rand(lo.x0, lo.x1), y: rand(lo.y0, lo.y1) };
-            const dx = this.wp.x - this.fx, dy = this.wp.y - this.fy, d = Math.hypot(dx, dy) || 1, sp = 280 + this.need * 14;
+            const dx = this.wp.x - this.fx, dy = this.wp.y - this.fy, d = Math.hypot(dx, dy) || 1, sp = 340 + this.need * 16;
             this.fx += dx / d * sp * dt; this.fy += dy / d * sp * dt;
             if (Math.random() < dt * 30) Particles.add({ x: this.fx + rand(-12, 12), y: this.fy + 30, vx: rand(-20, 20), vy: rand(20, 70), life: .4, size: 3, color: BOLT, glow: true });
           }
           this.fy += Math.sin(this.t * 3) * 14 * dt; this.syncFly();
           this.fireT -= dt;
           if (!this.finaleDone && this.hp <= this.maxHp * .12 && !this.zb.length && this.holdT <= 0) { this.startFinale(); break; }
-          if (this.fireT <= 0 && this.holdT <= 0 && this.dodged + this.pendingVolleys() < this.need) { this.castZ(); this.fireT = rand(1.1, 1.6); }
+          if (this.fireT <= 0 && this.holdT <= 0 && this.dodged + this.pendingVolleys() < this.need) { this.castZ(); this.fireT = rand(.8, 1.25); }
           // 에너지가 모두 떨어지거나, 오래 날아다녀 지치면(약 28초) 바닥으로 떨어진다
           this.flyT = (this.flyT || 0) + dt;
-          if ((this.dodged >= this.need || this.flyT > 28) && !this.zb.length && this.holdT <= 0) this.startSpent();
+          if ((this.dodged >= this.need || this.flyT > 24) && !this.zb.length && this.holdT <= 0) this.startSpent();
           break;
         }
         case 'fall': {
@@ -697,7 +725,7 @@
         case 'rise': {
           const k = clamp(this.st / .7, 0, 1);
           this.fx = this.cx; this.fy = lerp(this.fy0, this.gy - 300, easeOut(k)); this.syncFly();
-          if (k >= 1) { this.need = Math.min(8, this.need + 1); this.dodged = 0; this.flyT = 0; this.fireT = 1.1; this.wp = null; this.setState('fly'); UI.flash('#cfe8ff', .3); zap(true); }
+          if (k >= 1) { this.need = Math.min(9, this.need + 1); this.dodged = 0; this.flyT = 0; this.fireT = 1.1; this.wp = null; this.setState('fly'); UI.flash('#cfe8ff', .3); zap(true); }
           break;
         }
         case 'finale':
@@ -813,7 +841,7 @@
         if (z.state === 'tele') {
           const k = z.t / z.tele, big = { ...obj, w: obj.w * (.3 + .7 * k), h: obj.h * (.3 + .7 * k) };
           big.y = z.cy - big.h / 2;
-          c.save(); c.strokeStyle = `rgba(191,227,255,${.2 + .6 * k})`; c.lineWidth = z.t > z.tele * .65 ? 3 : 1.5; c.setLineDash(z.t > z.tele * .65 ? [] : [10, 8]); c.shadowColor = BOLT_C; c.shadowBlur = 10;
+          c.save(); c.strokeStyle = `rgba(191,227,255,${.2 + .6 * k})`; c.lineWidth = z.t > z.tele * .8 ? 3 : 1.5; c.setLineDash(z.t > z.tele * .8 ? [] : [10, 8]); c.shadowColor = BOLT_C; c.shadowBlur = 10;
           c.beginPath(); c.moveTo(z.cx, z.cy); c.lineTo(z.cx + Math.cos(z.ang) * 1400, z.cy + Math.sin(z.ang) * 1400); c.stroke(); c.restore();
           drawZ(c, big, 3 + 3 * k, k > .85 && Math.sin(t * 40) > 0 ? '#ffffff' : BOLT, .55 + .45 * k);
         } else if (z.state === 'fly') {
@@ -838,7 +866,20 @@
           c.fillStyle = `rgba(191,227,255,${.55 + .4 * Math.sin(t * 20)})`; const ax = e.side < 0 ? a2.x0 + 40 : a2.x1 - 40, dir = -e.side;
           c.beginPath(); c.moveTo(ax + dir * 20, e.hy); c.lineTo(ax - dir * 6, e.hy - 14); c.lineTo(ax - dir * 6, e.hy + 14); c.closePath(); c.fill(); c.restore();
         }
+        if (e.charge > 0) { // 구체 충전
+          const k = 1 - e.charge / .4, ox = e.x + (e.face || 1) * 28;
+          c.save(); c.globalCompositeOperation = 'lighter'; const g = c.createRadialGradient(ox, e.y, 1, ox, e.y, 8 + 14 * k); g.addColorStop(0, `rgba(255,255,255,${.4 + .6 * k})`); g.addColorStop(1, 'rgba(70,140,255,0)');
+          c.fillStyle = g; c.beginPath(); c.arc(ox, e.y, 8 + 14 * k, 0, 6.3); c.fill(); c.restore();
+        }
         drawEagle(c, e, t);
+      }
+      // 번개 구체 (독수리가 방출)
+      for (const o of this.orbs) {
+        const pul = 1 + Math.sin(t * 24 + o.x * .1) * .12;
+        c.save(); c.globalCompositeOperation = 'lighter';
+        const g = c.createRadialGradient(o.x, o.y, 1, o.x, o.y, o.r * 2 * pul); g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.35, 'rgba(150,205,255,.8)'); g.addColorStop(1, 'rgba(60,120,255,0)');
+        c.fillStyle = g; c.beginPath(); c.arc(o.x, o.y, o.r * 2 * pul, 0, 6.3); c.fill(); c.restore();
+        for (let k = 0; k < 3; k++) { const an = rand(0, 6.3); drawBolt(c, o.x, o.y, o.x + Math.cos(an) * o.r * 1.9, o.y + Math.sin(an) * o.r * 1.9, 1.4, '#dff1ff', 4, 5); }
       }
       // 에너지 게이지 (비행 중) / 고갈 표시
       if (this.phase3 && !this.down && (this.state === 'fly' || this.state === 'finale' || this.state === 'rise')) {
@@ -1024,7 +1065,7 @@
 
   BOSSES.argean = {
     id: 'argean', order: 5, name: '아르제안', title: '데미우르고스 아르제안', ref: '제우스', place: '제니스 정상',
-    desc: '아에테르의 최고 권력자. 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 번개와 번개 독수리를 부린다. 에너지가 고갈되어 떨어질 때만 공격 가능.',
+    desc: '아에테르의 최고 권력자. 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 번개를 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 번개 구체를 쏜다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능.',
     stars: 5, theme: 'summit', music: 'boss', spawnX: 800, color: '#7fb8ff',
     cls: () => Argean,
     portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawArgean(c, 0, 0, -1, { t: G.t }); c.restore(); },
