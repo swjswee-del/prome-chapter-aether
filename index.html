@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프로메: 챕터 아에테르</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; image-rendering: auto; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<script>
+// 스크립트를 순서대로 불러온다 (수정 사항이 캐시에 막히지 않도록 버전 쿼리 추가)
+(function () {
+  const files = ['core', 'art', 'ui', 'modules', 'menus', 'world', 'entities', 'themes', 'boss', 'levels', 'bossdefs', 'bosses/lonas', 'bosses/ifes', 'bosses/oculus', 'bosses/argean', 'bosses/lbot', 'bossrush', 'scenes', 'game', 'main'];
+  const v = Date.now();
+  (function next(i) {
+    if (i >= files.length) return;
+    const el = document.createElement('script');
+    el.src = 'js/' + files[i] + '.js?v=' + v;
+    el.onload = () => next(i + 1);
+    el.onerror = () => { console.warn('load fail', files[i]); next(i + 1); };
+    document.body.appendChild(el);
+  })(0);
+})();
+</script>
+</body>
+</html>

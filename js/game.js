@@ -1,0 +1,43 @@
+'use strict';
+// ===== 게임 흐름 =====
+const GameScene = {
+  update(dt) {
+    // 일시정지 (Esc)
+    if (UI.pause) { UI.updatePause(dt); return; }
+    if (Input.hit('back') && !UI.modules && !UI.choice && !UI.info && World.player && !World.player.downed) { UI.openPause(); return; }
+    const wasBusy = UI.busy();
+    UI.update(dt);
+    if (wasBusy) Input.pressed = {}; // 대화를 넘긴 키가 공격·점프로 이어지지 않게
+    World.update(dt);
+    // E: 모듈 창 (보유 모듈이 있고, 조작 가능할 때 어디서나)
+    if (Input.hit('interact') && !UI.busy() && World.player.ctrl && Mods.owned.length && !World.noModWindow) UI.openModules();
+  },
+  draw(c) { World.draw(c); UI.draw(c); if (UI.pause) UI.drawPause(c); },
+};
+
+const Game = {
+  newGame() {
+    G.flags = {}; World.player = null; Mods.reset(); G.bossRush = null; G.bossRushLoadout = false;
+    LoadingScene.start(() => Game.goto('A1', { fromBlack: true }), 0);
+  },
+  // 보스 도전 (클리어 후 타이틀에서 해금): 모든 모듈 사용 가능
+  bossRush() { BossRush.start(); },
+  // 맵 이동: 페이드 아웃 → 로드 → 스크립트 실행 → 페이드 인 (규칙 2)
+  async goto(id, opt = {}) {
+    if (G.scene === GameScene && !opt.fromBlack) {
+      if (World.player) World.player.ctrl = false;
+      await UI.fadeTo(1, opt.cut ? .15 : .4);
+    }
+    Script.cancel();
+    Mods.stageClear(); // 스테이지 클리어 → 모듈 변경 잠금 해제
+    UI.reset(); UI.fade = 1;
+    World.load(id, opt);
+    G.scene = GameScene;
+    Music.play(opt.music || World.lv.music || 'base');
+    const sid = id;
+    if (SCRIPTS[sid]) Script.run(SCRIPTS[sid]);
+    Script.run(() => UI.fadeTo(0, .45));
+    if (G.debug) console.log('[goto]', id);
+    return new Promise(() => { }); // 이전 스크립트는 여기서 멈춤
+  },
+};

@@ -1,0 +1,159 @@
+'use strict';
+// ===== 보스 도전: 보스 선택 → 모듈 선택 → 전투 =====
+const BossRush = {
+  sel: 0,
+  list() { return Object.values(BOSSES).sort((a, b) => a.order - b.order); },
+  recs() { try { return JSON.parse(localStorage.getItem('prome_boss_rec') || '{}'); } catch (e) { return {}; } },
+  saveRec(id, sec) {
+    const r = this.recs(); const best = r[id] === undefined || sec < r[id];
+    if (best) { r[id] = sec; try { localStorage.setItem('prome_boss_rec', JSON.stringify(r)); } catch (e) { } }
+    return best;
+  },
+  // 타이틀 → 보스 도전
+  start() {
+    G.flags = {}; World.player = null;
+    if (!G.bossRushLoadout) { Mods.reset(); Mods.eq = { red: 'cannon', green: 'regen', blue: 'pulse' }; G.bossRushLoadout = true; }
+    // 보스 도전에서는 모든 모듈 사용 가능 (계열별로 정렬)
+    const order = { red: 0, green: 1, blue: 2 };
+    for (const id of Object.keys(MODULES)) Mods.give(id, true);
+    Mods.owned.sort((a, b) => order[MODULES[a].slot] - order[MODULES[b].slot]);
+    this.select();
+  },
+  select() { G.bossRush = null; Mods.locked = {}; Music.play('title'); BossSelectScene.start(); },
+  levelFor(def) {
+    const id = 'BR_' + def.id;
+    LEVELS[id] = Object.assign({ name: def.place, w: 1600, h: 720, ground: GY, theme: def.theme, music: def.music || 'boss', mode: 'bossrush', spawn: { x: 300, face: 1 }, arena: { x0: 60, x1: 1540 } }, def.level || {});
+    LEVELS[id].mode = 'bossrush';
+    SCRIPTS[id] = () => bossFight(def);
+    return id;
+  },
+  fight(def) {
+    G.bossRush = def.id; Mods.locked = {};
+    const id = this.levelFor(def);
+    LoadingScene.start(() => Game.goto(id, { fromBlack: true }), def.order % 6);
+  },
+};
+
+async function bossFight(def) {
+  const Cls = def.cls();
+  const b = World.add(new Cls(def.spawnX, GY)); b.face = -1; World.boss = b;
+  World.minX = 60; World.maxX = 1540;
+  const p = P(); p.hp = p.maxHp;
+  let lost = false; World.onPlayerDown = () => { lost = true; };
+  lock(true); await wait(.6);
+  for (const [who, text] of def.intro || []) await say(who, text);
+  UI.hint = [['Esc', '일시정지'], ['E', '모듈 창']];
+  Script.run(async () => { await wait(4); UI.hint = null; });
+  const t0 = World.t;
+  b.showBar = true; b.active = true; lock(false);
+  await until(() => b.down || lost);
+  const sec = World.t - t0;
+  lock(true); UI.hint = null; b.active = false;
+  for (const e of World.ents) if (e instanceof Bullet) e.dead = true;
+  let r;
+  if (lost) {
+    Music.play('none'); sfx('boom'); World.shake(8, .4);
+    await wait(1.4);
+    r = await UI.choiceBox('패배...', `${def.name}의 남은 체력 ${Math.ceil(b.hp / b.maxHp * 100)}%`, ['다시 도전', '보스 선택']);
+  } else {
+    b.showBar = false; Music.play('ending');
+    await wait(1.2);
+    for (const [who, text] of def.outro || []) await say(who, text);
+    const best = BossRush.saveRec(def.id, sec);
+    sfx('clear');
+    r = await UI.choiceBox('클리어!', `기록 ${sec.toFixed(1)}초${best ? '  · 최고 기록!' : `  (최고 ${BossRush.recs()[def.id].toFixed(1)}초)`}`, ['다시 도전', '보스 선택']);
+  }
+  World.onPlayerDown = null;
+  if (r === 0) return Game.goto('BR_' + def.id);
+  await UI.fadeTo(1, .5);
+  Script.cancel(); UI.reset(); World.player = null;
+  BossRush.select();
+  return new Promise(() => { });
+}
+
+// ----- 보스 선택 화면 -----
+const BossSelectScene = {
+  start() { G.scene = this; this.t = 0; this.list = BossRush.list(); this.sel = clamp(BossRush.sel, 0, this.list.length - 1); this.leaving = 0; this.k = this.list.map(() => 0); UI.reset(); UI.fade = 0; },
+  update(dt) {
+    this.t += dt;
+    const n = this.list.length;
+    for (let i = 0; i < n; i++) this.k[i] = lerp(this.k[i], i === this.sel ? 1 : 0, 1 - Math.pow(.001, dt));
+    if (this.leaving) { this.leaving += dt; if (this.leaving > .5) { this.leaving = 0; this.next(); } return; }
+    const prev = this.sel;
+    if (Input.hit('left')) this.sel = (this.sel + n - 1) % n;
+    if (Input.hit('right')) this.sel = (this.sel + 1) % n;
+    const m = Input.mouse;
+    for (let i = 0; i < n; i++) { const r = this.cardRect(i); const over = m.x > r.x && m.x < r.x + r.w && m.y > r.y && m.y < r.y + r.h; if (over && m.moved) this.sel = i; if (over && m.click) { this.sel = i; this.pick(); } }
+    if (this.sel !== prev) sfx('hover');
+    if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyZ']) this.pick();
+    if (Input.hit('back')) { sfx('close'); TitleScene.start(); }
+  },
+  pick() { sfx('confirm'); BossRush.sel = this.sel; this.leaving = .001; this.next = () => ModuleSelectScene.start(this.list[this.sel]); },
+  cardRect(i) { const n = this.list.length, gap = 16, cw = Math.min(206, (W - 60 - (n - 1) * gap) / n), x0 = W / 2 - (n * cw + (n - 1) * gap) / 2; return { x: x0 + i * (cw + gap), y: 150, w: cw, h: 330 }; },
+  draw(c) {
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1426'); g.addColorStop(1, '#1d1230');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (IMG.island) { c.globalAlpha = .18; c.drawImage(IMG.island, W / 2 - 290, 30 + Math.sin(this.t * .6) * 6, 580, 391); c.globalAlpha = 1; }
+    c.textAlign = 'center';
+    c.fillStyle = '#fff'; c.font = font(38, true, true); c.fillText('보스 도전', W / 2, 78);
+    c.fillStyle = '#8fd8e0'; c.font = font(15); c.fillText('데미우르고스와의 대결 · 보스를 고른 뒤 모듈을 정하고 시작합니다', W / 2, 108);
+    const recs = BossRush.recs();
+    this.list.forEach((d, i) => {
+      const r = this.cardRect(i), k = this.k[i], on = i === this.sel;
+      c.save(); c.translate(r.x + r.w / 2, r.y + r.h / 2); c.scale(1 + .05 * k, 1 + .05 * k); c.translate(-(r.x + r.w / 2), -(r.y + r.h / 2));
+      c.fillStyle = on ? 'rgba(20,34,50,.95)' : 'rgba(14,20,32,.85)'; rrect(c, r.x, r.y, r.w, r.h, 14); c.fill();
+      c.strokeStyle = on ? d.color : 'rgba(255,255,255,.15)'; c.lineWidth = on ? 3 : 1;
+      if (on) { c.shadowColor = d.color; c.shadowBlur = 18; } c.stroke(); c.shadowBlur = 0;
+      // 초상
+      c.save(); rrect(c, r.x + 10, r.y + 10, r.w - 20, 190, 10); c.clip();
+      const pg = c.createRadialGradient(r.x + r.w / 2, r.y + 130, 10, r.x + r.w / 2, r.y + 130, 130);
+      pg.addColorStop(0, d.color + '55'); pg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = pg; c.fillRect(r.x, r.y, r.w, 210);
+      try { d.portrait(c, r.x + r.w / 2, r.y + 186, r.w < 200 ? 1.55 : 1.7); } catch (e) { }
+      c.restore();
+      if (d.event) { c.fillStyle = '#ffd93d'; rrect(c, r.x + r.w - 64, r.y + 14, 52, 22, 6); c.fill(); c.fillStyle = '#1b1b24'; c.font = font(12, true); c.fillText('EVENT', r.x + r.w - 38, r.y + 30); }
+      c.fillStyle = '#fff'; c.font = font(22, true, true); c.fillText(d.name, r.x + r.w / 2, r.y + 230);
+      c.fillStyle = 'rgba(220,235,255,.75)'; c.font = font(13); c.fillText(d.ref, r.x + r.w / 2, r.y + 252);
+      c.fillStyle = 'rgba(220,235,255,.5)'; c.font = font(12); c.fillText(d.place, r.x + r.w / 2, r.y + 270);
+      c.fillStyle = d.color; c.font = font(16, true); c.fillText('★'.repeat(d.stars) + '☆'.repeat(5 - d.stars), r.x + r.w / 2, r.y + 294);
+      c.fillStyle = recs[d.id] !== undefined ? '#ffe08a' : 'rgba(255,255,255,.35)'; c.font = font(13);
+      c.fillText(recs[d.id] !== undefined ? `최고 기록 ${recs[d.id].toFixed(1)}초` : '기록 없음', r.x + r.w / 2, r.y + 316);
+      c.restore();
+    });
+    const d = this.list[this.sel];
+    if (d) {
+      c.fillStyle = 'rgba(0,0,0,.4)'; rrect(c, W / 2 - 440, 514, 880, 74, 12); c.fill();
+      c.fillStyle = d.color; c.font = font(18, true); c.fillText(d.title, W / 2, 544);
+      c.fillStyle = '#e6f6ff'; c.font = font(15); c.fillText(d.desc, W / 2, 570);
+    }
+    c.fillStyle = 'rgba(207,239,255,.6)'; c.font = font(14); c.fillText('← → 선택    Enter 결정    Esc 타이틀', W / 2, H - 34);
+    c.textAlign = 'left';
+    if (this.leaving) { c.globalAlpha = Math.min(1, this.leaving * 2); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
+  },
+};
+
+// ----- 전투 전 모듈 선택 -----
+const ModuleSelectScene = {
+  start(def) { G.scene = this; this.def = def; this.t = 0; this.m = { t: 1, sel: 0, tab: 0, scroll: 0, k: 1, closing: false, msg: '', msgT: 0 }; this.leaving = 0; },
+  update(dt) {
+    this.t += dt; const m = this.m; m.t += dt; m.msgT -= dt;
+    if (this.leaving) { this.leaving += dt; if (this.leaving > .5) { this.leaving = 0; BossRush.fight(this.def); } return; }
+    if (this.t < .25) return;
+    UI.modInput(m, Input.hit('interact') || Input.pressed['KeyZ'], true);
+    if (Input.pressed['Enter'] || Input.pressed['Space']) { sfx('confirm'); this.leaving = .001; }
+    if (Input.hit('back')) { sfx('close'); BossSelectScene.start(); }
+  },
+  draw(c) {
+    const d = this.def;
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1426'); g.addColorStop(1, '#1d1230');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // 왼쪽 위: 상대 보스
+    UI.drawModules(c, this.m);
+    c.save(); try { d.portrait(c, 130, 330, 2.0); } catch (e) { } c.restore();
+    c.textAlign = 'center';
+    c.fillStyle = '#000'; c.fillRect(0, H - 66, W, 66);
+    c.fillStyle = d.color; c.font = font(17, true); c.fillText(`VS ${d.title}`, W / 2, H - 38);
+    c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14); c.fillText('← → 계열    ↑ ↓ 선택    [E] 장착 / 해제    [Enter] 전투 시작    [Esc] 보스 선택', W / 2, H - 14);
+    c.textAlign = 'left';
+    if (this.leaving) { c.globalAlpha = Math.min(1, this.leaving * 2); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
+  },
+};
