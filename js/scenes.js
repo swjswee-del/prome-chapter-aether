@@ -238,7 +238,7 @@ const TitleScene = {
 
     // 하단 힌트
     c.font = font(14); c.textAlign = 'right'; c.fillStyle = 'rgba(255,255,255,.75)';
-    c.fillText('← → ↑ ↓ / Enter 선택', W - 26, H - 24);
+    c.fillText('↑ ↓ / Enter 선택', W - 26, H - 24);
     if (!Audio2.ac) { c.fillStyle = `rgba(255,255,255,${.45 + Math.sin(t * 3) * .25})`; c.font = font(13); c.fillText('클릭하면 소리가 켜져요', W - 26, H - 46); }
     c.textAlign = 'left';
 
@@ -368,7 +368,7 @@ const LOADING_TIPS = [
   { name: '제니스', desc: '하늘에 떠 있는 섬. 전체 둘레는 나디르와 비슷해 보인다.', icon: 'zenith' },
   { name: '부유석', desc: '제니스를 둘러싼 다섯 개의 부유석은 데미우르고스 이페스가 만들었다.', icon: 'stone' },
   { name: '나디르', desc: '제니스 아래의 지상 섬. 짙은 안개에 둘러싸여 바깥과 단절되어 있다.', icon: 'nadir' },
-  { name: '펄스스톤', desc: '나디르 지하에서만 자라는 살아있는 광물. 에너지를 품고 있다.', icon: 'pulse' },
+  { name: '펄스스톤', desc: '나디르 지하에서만 자라는 살아 있는 광물. 에너지를 품고 있다.', icon: 'pulse' },
   { name: '송신탑', desc: '판도라 로봇과 공장을 잇고, 로봇의 자기장 베리어를 충전한다.', icon: 'tower' },
   { name: '판도라 시스템', desc: '데미우르고스가 나디르를 통제하기 위해 운용하는 억압 도구.', icon: 'pandora' },
 ];

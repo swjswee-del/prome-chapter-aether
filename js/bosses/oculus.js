@@ -207,7 +207,7 @@ class OculusDecoy extends Enemy {
 // ----- 보스 본체 -----
 class Oculus extends Enemy {
   constructor(x, feetY) {
-    super(x - 18, feetY - 96, 36, 96, 70);
+    super(x - 18, feetY - 96, 36, 96, 150);
     this.title = '데미우르고스 오큘러스';
     this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
     this.z = 1; this.heavy = true; this.groundY = feetY;

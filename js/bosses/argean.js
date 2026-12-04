@@ -120,12 +120,12 @@
   // ===== 보스 클래스 =====
   class Argean extends Enemy {
     constructor(x, feetY) {
-      super(x - 20, feetY - 160, 40, 62, 85);
+      super(x - 20, feetY - 160, 40, 62, 280);
       this.title = '데미우르고스 아르제안';
       this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
       this.z = 1; this.heavy = true;
       this.homeX = x; this.groundY = feetY;
-      this.highY = feetY - 350; this.lowY = feetY - 130; // 옥좌 좌석 높이 (높음 / 내려다봄)
+      this.highY = feetY - 350; this.lowY = feetY - 112; // 옥좌 좌석 높이 (높음 / 내려다봄)
       this.throneY = this.highY; this.throneOn = true; this.throneA = 1;
       this.state = 'idle'; this.st = 0; this.atkCount = 0; this.history = [];
       this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.thrust = null;
@@ -152,7 +152,7 @@
     }
     onHurt() {
       if (!this.phase2 && this.hp <= this.maxHp / 2 && this.hp > 0 && this.state !== 'transition') this.startTransition();
-      if (!this.lowSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowSaid = true; UI.bubble(this, '…그래. 그것이 너희의 답인가.', 3); }
+      if (!this.lowSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowSaid = true; UI.bubble(this, '…그래. 그것이 네 답인가.', 3); }
     }
     die() {
       this.hp = 0; this.down = true; this.active = false;

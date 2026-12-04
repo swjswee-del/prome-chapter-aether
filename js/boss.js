@@ -2,7 +2,7 @@
 // ===== 보스: 데미우르고스 헬테 (이도류 + 블링크 + 고속 대시) =====
 class Helte extends Enemy {
   constructor(x, feetY) {
-    super(x - 17, feetY - 76, 34, 76, 60);
+    super(x - 17, feetY - 76, 34, 76, 100);
     this.title = '데미우르고스 헬테';
     this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
     this.z = 1; this.heavy = true;
@@ -128,7 +128,7 @@ class Helte extends Enemy {
       }
       case 'slashWind':
         this.vx = 0; this.glow = true; this.swing = 0; this.facePlayer();
-        if (this.st >= .45 / sp) { this.setState('slash'); this.slashN = 0; this.vx = this.face * 240; sfx('slash'); }
+        if (this.st >= Math.max(.4, .45 / sp)) { this.setState('slash'); this.slashN = 0; this.vx = this.face * 240; sfx('slash'); }
         break;
       case 'slash': {
         const dur = .2 / sp;
@@ -156,7 +156,7 @@ class Helte extends Enemy {
         break;
       case 'dashTele':
         this.vx = 0; this.glow = true; this.face = this.dashDir;
-        if (this.st >= .6 / sp) { this.tele = null; this.setState('dash'); this.dashing = true; sfx('dash'); }
+        if (this.st >= Math.max(.45, .6 / sp)) { this.tele = null; this.setState('dash'); this.dashing = true; sfx('dash'); }
         break;
       case 'dash':
         grav = false; this.vy = 0; this.y = this.groundY - this.h;
@@ -193,7 +193,7 @@ class Helte extends Enemy {
         if (p && this.st < tel * .4) this.markX = lerp(this.markX, p.cx, .2); // 앞부분만 추적, 이후 고정
         this.markX = clamp(this.markX, a.x0 + 20, a.x1 - 20);
         this.tele = { type: 'mark', x: this.markX, y: this.groundY };
-        if (this.st >= tel / sp) {
+        if (this.st >= Math.max(.4, tel / sp)) {
           this.tele = null;
           this.teleport(this.markX, this.groundY - 260); this.alpha = 1;
           this.setState('blinkDrop'); this.vy = 0;

@@ -118,7 +118,7 @@ UI.drawPause = function (c) {
     });
     c.fillStyle = 'rgba(207,239,255,.6)'; c.font = font(14); c.fillText('↑ ↓ 항목    ← → 조절    Esc 돌아가기', W / 2, H - 40);
   } else if (p.sub === 'controls') {
-    const rows = [['← →', '이동'], ['Space', '점프 · 공중에서 한 번 더 = 더블 점프(모듈)'], ['Space 꾹', '활공 (나르텍스)'], ['Shift', '대시 (무적 시간)'], ['Z', '근접 공격 3콤보'], ['X', '원거리 사격 (집중 후 자동 발사)'], ['E', '상호작용 · 모듈 창'], ['↑ ↓', '사다리'], ['Esc', '일시정지']];
+    const rows = [['← →', '이동'], ['Space', '점프 · 공중에서 한 번 더 = 더블 점프(모듈)'], ['Space 꾹', '활공 (나르텍스)'], ['Shift', '대시 (무적 시간)'], ['Z', '근접 공격 3콤보'], ['X', '원거리 사격 (집중 후 자동 발사)'], ['E', '상호작용 · 모듈 창 (← →로 계열 전환)'], ['↑ ↓', '사다리'], ['Esc', '일시정지']];
     rows.forEach(([k, d], i) => {
       const y = 230 + i * 42;
       const kw = Math.max(44, c.measureText(k).width + 22);
@@ -147,5 +147,5 @@ UI.drawPause = function (c) {
   UI.busy = function () { return busy0() || !!this.choice; };
   UI.update = function (dt) { upd0(dt); if (this.choice) this.updateChoice(dt); };
   UI.draw = function (c) { draw0(c); if (this.choice) this.drawChoice(c, this.choice); };
-  UI.reset = function () { reset0(); this.choice = null; };
+  UI.reset = function () { reset0(); this.choice = null; this.pause = null; };
 })();

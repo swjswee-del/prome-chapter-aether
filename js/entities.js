@@ -4,6 +4,15 @@ const GRAV = 2200;
 
 // 몸체 이동 + 충돌 (e: {x,y,w,h,vx,vy}) — x,y는 히트박스 좌상단
 function moveBody(e, dt, opt = {}) {
+  // 블링크 대시(2600px/s) · 낮은 프레임레이트에서도 얇은 벽을 뚫지 않도록 이동량이 크면 나눠서 처리
+  const d = Math.max(Math.abs(e.vx), Math.abs(e.vy)) * dt;
+  const n = d > 24 ? Math.min(10, Math.ceil(d / 24)) : 1;
+  if (n === 1) return moveBody1(e, dt, opt);
+  let grounded = false, wall = false;
+  for (let i = 0; i < n; i++) { moveBody1(e, dt / n, opt); grounded = grounded || e.onGround; wall = wall || !!e.hitWall; }
+  e.onGround = grounded; if (wall) e.hitWall = true;
+}
+function moveBody1(e, dt, opt = {}) {
   const L = World;
   e.onGround = false;
   // X
@@ -59,15 +68,18 @@ class Player extends Entity {
     this.invT = 0; this.hurtT = 0; this.climb = null;
     this.blinkT = 3; this.stat = { combo3: 0, dash: 0, djump: 0, glideT: 0, pierce: 0, jumpOver: 0 };
     this.coyote = 0; this.jumpBuf = 0; this.stepT = 0; this.knock = 0;
+    // 모듈 효과 상태 (장면 이동 · 재도전 시 항상 깨끗하게 시작)
+    this.boostT = 0; this.surge = 0; this.surgeT = 0; this.dodgeWin = 0; this.stickyT = 0; this.honeyT = 0;
+    this.barrier = false; this.barrierT = undefined; this.repairT = 8; this.drainN = 0; this.windLift = false; this.downed = false; this.dashSpd = 920;
   }
   get canDouble() { return Mods.has('pulse'); }
-  dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .2 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.3 : 1); }
+  dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
   cdMult() { return Mods.has('gaze') ? .6 : 1; }
   heal(n, col = '#6dff9a') { if (this.hp >= this.maxHp) return; this.hp = Math.min(this.maxHp, this.hp + n); sfx('pickup'); for (let i = 0; i < 10; i++) Particles.add({ x: this.cx + rand(-14, 14), y: this.cy + rand(-20, 20), vy: -rand(40, 100), life: .7, size: 4, color: col, glow: true }); }
   // 공격 적중 시 모듈 효과
   onHit(e, kind) {
     if (Mods.has('surge')) { this.surge = Math.min(5, (this.surge || 0) + 1); this.surgeT = 2.5; }
-    if (Mods.has('solar') && !e.dead) { e.burnT = 3; e.burnAcc = e.burnAcc || 0; }
+    if (Mods.has('solar') && !e.dead) { e.burnT = 2; e.burnAcc = e.burnAcc || 0; }
     if (Mods.has('drain') && kind === 'melee') {
       this.drainN = (this.drainN || 0) + 1;
       if (this.drainN >= 5) {
@@ -81,6 +93,7 @@ class Player extends Entity {
   update(dt) {
     super.update(dt);
     this.surgeT = Math.max(0, (this.surgeT || 0) - dt); if (this.surgeT <= 0) this.surge = 0;
+    this.boostT = Math.max(0, (this.boostT || 0) - dt); this.dodgeWin = Math.max(0, (this.dodgeWin || 0) - dt);
     // 보조 모듈: 방벽 · 수리 · 크림치즈허니
     const fighting = (World.mode === 'battle' || World.mode === 'bossrush') && !this.downed;
     if (Mods.has('barrier') && fighting) { if (!this.barrier) { this.barrierT = (this.barrierT ?? 15) - dt; if (this.barrierT <= 0) { this.barrier = true; this.barrierT = 15; sfx('open'); } } } else this.barrier = false;
@@ -100,6 +113,7 @@ class Player extends Entity {
     this.shootT = Math.max(0, this.shootT - dt); this.comboWin = Math.max(0, this.comboWin - dt);
     this.blinkT -= dt; if (this.blinkT < -0.12) this.blinkT = rand(2, 4);
     this.jumpBuf = Math.max(0, this.jumpBuf - dt);
+    if (this.aim && !ctl) this.cancelAim(); // 대화 · 모듈 창 · 컷신으로 조작이 막히면 조준도 취소 (자동 발사 방지)
     const L = ctl && I.held('left'), R = ctl && I.held('right');
     if (ctl && I.hit('jump')) this.jumpBuf = .12;
 
@@ -119,11 +133,10 @@ class Player extends Entity {
     }
     for (const lad of World.ladders) {
       const near = this.cx > lad.x - 6 && this.cx < lad.x + lad.w + 6 && this.y + this.h > lad.y - 2 && this.y < lad.y + lad.h;
-      if (near && ctl && ((I.held('up') && this.y + this.h > lad.y + 6) || (I.held('down') && this.y + this.h < lad.y + lad.h - 6))) { this.climb = lad; this.atk = null; this.glide = false; return; }
+      if (near && ctl && ((I.held('up') && this.y + this.h > lad.y + 6) || (I.held('down') && this.y + this.h < lad.y + lad.h - 6))) { this.climb = lad; this.atk = null; this.cancelAim(); this.glide = false; return; }
     }
 
     // 대시
-    this.boostT = Math.max(0, (this.boostT || 0) - dt); this.dodgeWin = Math.max(0, (this.dodgeWin || 0) - dt);
     if (ctl && I.hit('dash') && this.dashCD <= 0 && (this.onGround || this.airDash > 0)) {
       const blink = Mods.has('blink');
       this.dashT = blink ? .09 : .18; this.dashCD = blink ? .35 : .45; this.invT = Math.max(this.invT, blink ? .3 : .22); this.dashSpd = blink ? 2600 : 920; this.dodgeWin = .3;
@@ -160,9 +173,9 @@ class Player extends Entity {
     if (this.jumpBuf > 0) {
       if (this.coyote > 0) { this.vy = this.stickyT > 0 ? -560 : -760; this.coyote = 0; this.jumpsUsed = 1; this.jumpBuf = 0; sfx('jump'); Particles.burst(this.cx, this.feet, 6, { color: '#cbb', max: 90, g: 300 }); }
       else {
-        this.glideArmed = true; this.jumpBuf = 0;
+        this.glideArmed = true; // 공중에서 누르면 활공 준비. 더블 점프를 쓰지 않았다면 입력을 남겨 두어, 착지 직전에 누른 점프가 착지 즉시 이어지게 한다(점프 버퍼)
         if (this.canDouble && this.jumpsUsed < 2) {
-          this.vy = -680; this.jumpsUsed = 2; this.stat.djump++; sfx('djump');
+          this.jumpBuf = 0; this.vy = -680; this.jumpsUsed = 2; this.stat.djump++; sfx('djump');
           for (let i = 0; i < 10; i++) Particles.add({ x: this.cx + rand(-10, 10), y: this.feet, vx: rand(-80, 80), vy: rand(60, 160), life: .35, size: 4, color: '#5ff3ff', glow: true });
         }
       }
@@ -220,7 +233,7 @@ class Player extends Entity {
     // 원거리 스킬 (관통탄)
     if (ctl && I.hit('skill') && this.skillCD <= 0 && !this.aim) {
       if (Mods.has('spread')) {
-        this.skillCD = this.skillMax = .7 * this.cdMult(); this.shootT = .25; sfx('shot');
+        this.skillCD = this.skillMax = .9 * this.cdMult(); this.shootT = .25; sfx('shot');
         for (const a of [-.16, -.05, .05, .16]) World.add(new PlayerPellet(this.cx + this.face * 40, this.y + 29, this.face, a));
       } else {
         this.aim = { t: 0, dur: Mods.has('eclipse') ? .28 : .55 }; this.atk = null; this.skillCD = 1; sfx('aim');

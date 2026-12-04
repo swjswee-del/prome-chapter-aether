@@ -263,7 +263,7 @@
   // ----- 이페스 (컨트롤 타워 꼭대기) -----
   class Ifes extends Enemy {
     constructor(x, feetY) {
-      super(x - 17, feetY - TOWER_H - 76, 34, 76, 70);
+      super(x - 17, feetY - TOWER_H - 76, 34, 76, 130);
       this.title = '데미우르고스 이페스';
       this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
       this.z = 1; this.heavy = true; this.face = -1;

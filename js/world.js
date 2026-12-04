@@ -22,6 +22,8 @@ const World = {
     this.ladders = (lv.ladders || []).map(a => ({ x: a[0], y: a[1], w: a[2], h: a[3], open: !!a[4] }));
     this.winds = (lv.winds || []).map(o => ({ ...o }));
     this.ents = []; this.boss = null; this.slowT = 0; this.minX = null; this.maxX = null; this.camLock = null;
+    // 이전 장면에서 남은 연출 상태 초기화 (재도전 · 장면 이동 시 누수 방지)
+    this.hitstop = 0; this.shakeT = 0; this.shakeM = 0; this.lHatT = 0; this.focusK = 0; this.onPlayerDown = null; this.noModWindow = false; this.trainOn = 0;
     this.alarm = opt.alarm ?? 0; this.dark = lv.dark ?? 0; this.lights = (lv.lights || []).slice(); this.dust = opt.dust ?? 0;
     this.mode = lv.mode || 'tutorial';
     Particles.list = [];
@@ -48,6 +50,8 @@ const World = {
   update(dt) {
     this.t += dt;
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
+    // 전투 중 모듈 창을 열어 두는 동안은 월드를 멈춘다 (보스가 계속 공격하지 않도록)
+    if (UI.modules && (this.mode === 'battle' || this.mode === 'bossrush')) return;
     // 그림자 회피 슬로 모션: 적과 투사체만 느려진다
     const edt = this.slowT > 0 ? dt * .35 : dt; this.slowT = Math.max(0, (this.slowT || 0) - dt);
     this.player.update(dt);

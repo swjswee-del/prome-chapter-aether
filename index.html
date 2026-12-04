@@ -2,29 +2,85 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="프로메: 챕터 아에테르 — HTML5 Canvas 2D 액션 플랫포머 웹 게임 (키보드 플레이)">
+<meta name="theme-color" content="#000000">
 <title>프로메: 챕터 아에테르</title>
+<!-- 파비콘: 파일 없이 인라인으로 (404 방지) -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1426'/%3E%3Cpath d='M16 4l8 12-8 12-8-12z' fill='%235ff3ff'/%3E%3Cpath d='M16 4l3 12-3 12-3-12z' fill='%23ffffff' fill-opacity='.55'/%3E%3C/svg%3E">
+<!-- 글꼴: 오프라인이거나 느려도 게임이 막히지 않게 비동기로 불러온다 (실패하면 시스템 한글 글꼴 사용) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap"></noscript>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  body { display: flex; align-items: center; justify-content: center; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; align-items: center; justify-content: center; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none; font-family: "Gowun Dodum", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
   canvas { display: block; image-rendering: auto; outline: none; }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; color: #e8fdff; background: rgba(2, 8, 14, .92); z-index: 10; line-height: 1.6; }
+  .overlay.show { display: flex; }
+  .overlay h1 { margin: 0; font-size: 22px; color: #5ff3ff; }
+  .overlay p { margin: 0; max-width: 460px; font-size: 15px; color: #cfeff5; }
+  .overlay button { margin-top: 6px; padding: 10px 22px; font: inherit; font-size: 15px; color: #062028; background: #5ff3ff; border: 0; border-radius: 10px; cursor: pointer; }
+  .overlay code { color: #ffe08a; }
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
+
+<noscript><div class="overlay show"><h1>JavaScript가 필요해요</h1><p>이 게임은 JavaScript가 켜져 있는 브라우저에서 실행돼요.</p></div></noscript>
+
+<!-- 터치 기기 안내: 키보드가 없으면 플레이하기 어려움 -->
+<div id="touchwarn" class="overlay" role="dialog" aria-label="키보드 안내">
+  <h1>키보드가 필요해요</h1>
+  <p>이 게임은 PC 키보드로 플레이해요.<br>이동 ← → · 점프 Space · 대시 Shift · 공격 Z / X · 모듈 E · 일시정지 Esc</p>
+  <p>모바일에서는 메뉴만 둘러볼 수 있어요.</p>
+  <button type="button" id="touchok">그래도 열어 볼래요</button>
+</div>
+
+<!-- 스크립트 로드 실패 안내 -->
+<div id="loaderr" class="overlay" role="alert">
+  <h1>게임 파일을 불러오지 못했어요</h1>
+  <p id="loaderr-msg"></p>
+  <p>인터넷 연결을 확인하고 <code>Ctrl + Shift + R</code> (맥은 <code>Cmd + Shift + R</code>)로 새로고침해 보세요.<br>파일로 직접 연 경우에는 <code>game</code> 폴더 구조(<code>index.html</code>, <code>js/</code>, <code>assets/</code>)가 그대로인지 확인해 주세요.</p>
+  <button type="button" onclick="location.reload()">다시 불러오기</button>
+</div>
+
 <script>
-// 스크립트를 순서대로 불러온다 (수정 사항이 캐시에 막히지 않도록 버전 쿼리 추가)
 (function () {
-  const files = ['core', 'art', 'ui', 'modules', 'menus', 'world', 'entities', 'themes', 'boss', 'levels', 'bossdefs', 'bosses/lonas', 'bosses/ifes', 'bosses/oculus', 'bosses/argean', 'bosses/lbot', 'bossrush', 'scenes', 'game', 'main'];
-  const v = Date.now();
+  // ----- 글꼴 미리 요청 (캔버스에서만 쓰는 글꼴은 자동으로 안 받아질 수 있음) -----
+  try {
+    if (document.fonts && document.fonts.load) {
+      ['700 20px "Gowun Batang"', '400 16px "Gowun Dodum"'].forEach(function (f) { document.fonts.load(f, '프로메 챕터 아에테르 가나다라').catch(function () { }); });
+    }
+  } catch (e) { }
+
+  // ----- 터치 전용 기기 안내 -----
+  try {
+    var coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches;
+    var tw = document.getElementById('touchwarn');
+    if (coarse && tw) {
+      tw.classList.add('show');
+      var hide = function () { tw.classList.remove('show'); };
+      document.getElementById('touchok').addEventListener('click', hide);
+      addEventListener('keydown', hide, { once: true }); // 블루투스 키보드를 쓰면 바로 닫힘
+    }
+  } catch (e) { }
+
+  // ----- 스크립트를 순서대로 불러온다 (수정 사항이 캐시에 막히지 않도록 버전 쿼리 추가) -----
+  var files = ['core', 'art', 'ui', 'modules', 'menus', 'world', 'entities', 'themes', 'boss', 'levels', 'bossdefs', 'bosses/lonas', 'bosses/ifes', 'bosses/oculus', 'bosses/argean', 'bosses/lbot', 'bossrush', 'scenes', 'game', 'main'];
+  var v = Date.now();
   (function next(i) {
-    if (i >= files.length) return;
-    const el = document.createElement('script');
+    if (i >= files.length) { try { document.getElementById('game').focus(); } catch (e) { } return; }
+    var el = document.createElement('script');
     el.src = 'js/' + files[i] + '.js?v=' + v;
-    el.onload = () => next(i + 1);
-    el.onerror = () => { console.warn('load fail', files[i]); next(i + 1); };
+    el.onload = function () { next(i + 1); };
+    el.onerror = function () {
+      // 앞 파일이 없으면 뒤 파일도 반드시 오류가 나므로 여기서 멈추고 안내한다
+      console.error('load fail: js/' + files[i] + '.js');
+      document.getElementById('loaderr-msg').textContent = '불러오지 못한 파일: js/' + files[i] + '.js';
+      document.getElementById('loaderr').classList.add('show');
+    };
     document.body.appendChild(el);
   })(0);
 })();

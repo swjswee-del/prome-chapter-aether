@@ -48,14 +48,15 @@ addEventListener('keydown', e => {
   Input.down[e.code] = true;
   Audio2.unlock();
 });
-addEventListener('keyup', e => { Input.down[e.code] = false; });
+addEventListener('keyup', e => { Input.down[e.code] = false; if (e.code === 'MetaLeft' || e.code === 'MetaRight') Input.down = {}; }); // 맥: Cmd 를 누른 채 뗀 키는 keyup 이 오지 않아 끼임
 addEventListener('blur', () => { Input.down = {}; });
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Input.down = {}; });
 function mousePos(e) {
   const r = cvs.getBoundingClientRect();
   Input.mouse.x = (e.clientX - r.left) / r.width * W;
   Input.mouse.y = (e.clientY - r.top) / r.height * H;
 }
-cvs.addEventListener('wheel', e => { Input.mouse.wheel = Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
+cvs.addEventListener('wheel', e => { if (e.ctrlKey) return; Input.mouse.wheel = Math.sign(e.deltaY); e.preventDefault(); }, { passive: false }); // Ctrl+휠(브라우저 확대)은 막지 않음
 cvs.addEventListener('mousemove', e => { mousePos(e); Input.mouse.moved = true; });
 cvs.addEventListener('mousedown', e => { mousePos(e); Input.mouse.click = true; Input.anyPressed = true; Audio2.unlock(); });
 
@@ -93,6 +94,7 @@ const Audio2 = {
   vol: { bgm: 0.45, sfx: 0.7 },
   unlock() {
     if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
+    if (this.failed) return; // 오디오를 못 만드는 환경: 키를 누를 때마다 경고가 쌓이지 않게
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ac = new AC();
@@ -104,7 +106,7 @@ const Audio2 = {
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       Music.start();
-    } catch (e) { console.warn('audio off', e); }
+    } catch (e) { this.failed = true; this.ac = null; console.warn('audio off', e); }
   },
   setVol(kind, v) {
     this.vol[kind] = v;
@@ -200,6 +202,7 @@ const Music = {
     const A = Audio2, tr = TRACKS[this.cur];
     if (!A.ac || !tr) return;
     const s16 = 60 / tr.bpm / 4;
+    if (this.next < A.ac.currentTime - .1) this.next = A.ac.currentTime + .05; // 백그라운드에서 타이머가 늦어졌다면 따라잡지 말고 현재 시점에서 이어감
     while (this.next < A.ac.currentTime + 0.25) {
       const when = this.next - A.ac.currentTime;
       const st = this.step, bar = Math.floor(st / 16) % tr.chords.length, ch = tr.chords[bar];
@@ -235,7 +238,11 @@ function loadImages(map) {
 // ===== 파티클 =====
 const Particles = {
   list: [],
-  add(p) { this.list.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, life: 1, t: 0, size: 3, color: '#fff', drag: 0, shape: 'sq', glow: false }, p)); },
+  MAX: 1500,
+  add(p) {
+    if (this.list.length >= this.MAX) this.list.splice(0, 200); // 오래된 것부터 버림 (성능 보호)
+    this.list.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, life: 1, t: 0, size: 3, color: '#fff', drag: 0, shape: 'sq', glow: false }, p));
+  },
   burst(x, y, n, opt = {}) {
     for (let i = 0; i < n; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(opt.min || 60, opt.max || 260);
@@ -251,11 +258,12 @@ const Particles = {
     this.list = this.list.filter(p => p.t < p.life);
   },
   draw(c) {
+    const cheap = this.list.length > 400; // 파티클이 많으면 shadowBlur(비싼 효과) 생략
     for (const p of this.list) {
       const k = 1 - p.t / p.life;
       c.globalAlpha = Math.max(0, k);
       c.fillStyle = p.color;
-      if (p.glow) { c.shadowColor = p.color; c.shadowBlur = 10; }
+      if (p.glow && !cheap) { c.shadowColor = p.color; c.shadowBlur = 10; }
       const s = p.size * (p.shrink === false ? 1 : (0.4 + 0.6 * k));
       if (p.shape === 'line') {
         c.strokeStyle = p.color; c.lineWidth = p.size; c.beginPath();

@@ -264,7 +264,7 @@
   // ----- 엘봇 본체 -----
   class LBot extends Enemy {
     constructor(x, feetY) {
-      super(x - 20, feetY - 96, 40, 96, 70);
+      super(x - 20, feetY - 96, 40, 96, 165);
       this.title = '이벤트 보스 · 엘봇'; this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
       this.z = 1; this.heavy = true; this.isLBot = true; Song.left = 0; if (Song.ok) Song.el.currentTime = 0; this.state = 'idle'; this.st = 0; this.cd = 1; this.face = -1; this.hats = 0; this.last = []; this.tauntCount = 0;
     }
@@ -358,7 +358,7 @@
           if (k >= 1) {
             this.y = GYL - this.h; this.state = 'slamLand'; this.st = 0; sfx('boom'); World.shake(9, .3);
             World.add(new Shock(this, this.cx, 1)); World.add(new Shock(this, this.cx, -1));
-            if (Math.abs(p.cx - this.cx) < 70 && p.onGround) this.hitP(2, this);
+            if (Math.abs(p.cx - this.cx) < 70 && p.onGround && Math.abs(p.feet - GYL) < 24) this.hitP(2, this);
           }
           return;
         }

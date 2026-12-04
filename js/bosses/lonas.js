@@ -263,7 +263,7 @@
   // ---------- 보스 본체 ----------
   class Lonas extends Enemy {
     constructor(x, feetY) {
-      super(x - 48, feetY - 330, 96, 112, 70);
+      super(x - 48, feetY - 330, 96, 112, 60);
       this.title = '데미우르고스 로나스';
       this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
       this.z = 1; this.heavy = true;

@@ -50,10 +50,10 @@ LEVELS.C1 = corridor(1); LEVELS.C2 = corridor(2); LEVELS.C3 = corridor(3);
 LEVELS.D1 = { name: '훈련장', w: 1600, h: 720, ground: GY, theme: 'training', music: 'train', spawn: { x: 200, face: 1 }, solids: [[0, -100, 1600, 130]] };
 
 // ----- 외부 · 전투 · 선착장 -----
-LEVELS.E1 = { name: '본부 외곽', w: 2200, h: 720, ground: GY, theme: 'outside', music: 'alert', marchers: true, spawn: { x: 90, face: 1 }, oneway: [[700, 470, 160], [1300, 460, 180]] };
+LEVELS.E1 = { name: '본부 외곽', w: 2200, h: 720, ground: GY, theme: 'outside', music: 'alert', marchers: true, spawn: { x: 90, face: 1 }, oneway: [[700, 480, 160], [1300, 460, 180]] };
 LEVELS.EX = { ...LEVELS.E1, spawn: { x: 1000, face: 1 } }; // 습격 컷신용
-LEVELS.F1 = { name: '본부 외곽 통로', w: 2600, h: 720, ground: GY, theme: 'outside', music: 'battle', mode: 'battle', spawn: { x: 90, face: 1 }, oneway: [[620, 470, 180], [1500, 450, 200], [1760, 330, 160]], solids: [[1100, GY - 50, 120, 50]] };
-LEVELS.G1 = { name: '나디르 선착장 진입로', w: 2800, h: 720, ground: GY, theme: 'outside', music: 'battle', mode: 'battle', spawn: { x: 90, face: 1 }, oneway: [[560, 460, 200], [1240, 420, 220], [1900, 470, 200]], lights2: true };
+LEVELS.F1 = { name: '본부 외곽 통로', w: 2600, h: 720, ground: GY, theme: 'outside', music: 'battle', mode: 'battle', spawn: { x: 90, face: 1 }, oneway: [[620, 480, 180], [1500, 450, 200], [1760, 330, 160]], solids: [[1100, GY - 50, 120, 50]] };
+LEVELS.G1 = { name: '나디르 선착장 진입로', w: 2800, h: 720, ground: GY, theme: 'outside', music: 'battle', mode: 'battle', spawn: { x: 90, face: 1 }, oneway: [[560, 460, 200], [1240, 420, 220], [1900, 480, 200]], lights2: true };
 LEVELS.H1 = { name: '나디르 선착장', w: 1600, h: 720, ground: GY, theme: 'dock', music: 'boss', mode: 'battle', spawn: { x: 300, face: 1 }, arena: { x0: 60, x1: 1540 }, lights2: true };
 
 // ===== 공용 연출 헬퍼 =====
@@ -114,7 +114,7 @@ SCRIPTS.A1 = async () => {
   UI.cinemaTarget = 0;
   await UI.infoBox({ title: '테우스', en: 'Teus', icon: teusIcon, body: '아다마스의 엘륨이 만든 AI 로봇 길잡이.\n프로메의 곁을 떠다니며 길을 안내하고, 중요한 물건을 스캔해 알려준다.' });
   await say('teus', '일단 회의장 안쪽으로 가 보자.');
-  UI.hint = [['← →', '이동']];
+  UI.hint = [['← →', '이동'], ['Esc', '일시정지']];
   wrongWayWatcher(1500);
   await goEdge('left', 'B1');
 };
@@ -167,7 +167,7 @@ SCRIPTS.A2 = async () => {
 // --- 4씬: 복도 (TUTO_C_01) ---
 SCRIPTS.C1 = async () => {
   UI.quest = { text: '훈련장으로 이동' };
-  UI.bubble(T(), '훈련장은 이쪽이야. 오랜만에 몸 좀 풀어보자!', 3);
+  UI.bubble(T(), '훈련장은 이쪽이야. 오랜만에 몸 좀 풀어 보자!', 3);
   arrow('right');
   const lines = [
     [600, '여기 복도, 예전엔 원래 창고였대. 지금은 우리 훈련장 겸 대피로로 쓰고 있어.'],
@@ -223,7 +223,7 @@ SCRIPTS.D1 = async () => {
   await wait(.5);
 
   // D_02 대시
-  await say('teus', '위에서 떨어지는 거, 대시로 피해봐!');
+  await say('teus', '위에서 떨어지는 거, 대시로 피해 봐!');
   lock(false); UI.hint = [['← →', '이동'], ['Shift', '대시']];
   let n = 0; UI.quest = { text: '대시로 낙하물 피하기', n, max: 3 };
   World.onPlayerDash = () => { for (const e of World.ents) if (e instanceof FallingPart && !e.landed && e.y > -40) e.dashed = true; };
@@ -261,15 +261,15 @@ SCRIPTS.D1 = async () => {
   UI.quest = { text: '모듈 창(E)에서 펄스 엔진 모듈 장착' };
   while (!Mods.has('pulse')) {
     await until(() => UI.modules);
-    UI.hint = [['↑↓', '선택'], ['E', '장착'], ['Esc', '닫기']];
+    UI.hint = [['← →', '계열'], ['↑↓', '선택'], ['E', '장착'], ['Esc', '닫기']];
     await until(() => !UI.modules);
     if (!Mods.has('pulse')) { UI.bubble(T(), '모듈 창에서 E를 눌러 장착해야 해!', 2.4); UI.hint = [['E', '모듈 창']]; }
   }
   UI.quest = null; UI.hint = null; lock(true);
-  await UI.infoBox({ title: '모듈 (1/3)', en: 'Module', body: '모듈은 프로메의 장비에 끼워 새로운 능력을 얻는 장치입니다.\n모듈 창(E)에서 방향키로 고르고 상호작용 키(E)로 장착합니다.\n모듈 창은 언제든지 E로 열 수 있습니다.' });
+  await UI.infoBox({ title: '모듈 (1/3)', en: 'Module', body: '모듈은 프로메의 장비에 끼워 새로운 능력을 얻는 장치입니다.\n모듈 창(E)에서 ← →로 계열(공격·보조·이동)을 바꾸고, ↑ ↓로 고른 뒤 E로 장착합니다.\n모듈 창은 언제든지 E로 열 수 있습니다.' });
   await UI.infoBox({ title: '모듈 (2/3)', en: 'Module Type', wait: .8, body: '빨간색은 [공격], 초록색은 [보조], 파란색은 [이동] 계열입니다.\n같은 계열은 하나씩만 장착할 수 있고, 장착을 바꾼 모듈은 스테이지를 하나 클리어한 뒤에 다시 바꿀 수 있습니다.' });
   await UI.infoBox({ title: '모듈 (3/3)', en: 'How to get', wait: .8, body: '모듈은 게임을 진행하며 얻을 수 있습니다.\n중간 보스를 쓰러뜨리거나, 데미우르고스의 도면을 손에 넣으면 테우스가 새로운 모듈을 만들어 줍니다.' });
-  await say('teus', '크리온이 손봐준 부츠 — 공중에서 한 번 더 밟을 수 있어. 자, 내가 발판을 만들어 줄 테니까 저기에 올라가 봐!');
+  await say('teus', '크리온이 손봐 준 부츠 — 공중에서 한 번 더 밟을 수 있어. 자, 내가 발판을 만들어 줄 테니까 저기에 올라가 봐!');
   sfx('open');
   World.oneway.push({ x: 640, y: 480, w: 150, h: 14 }, { x: 880, y: 300, w: 180, h: 14, goal: true });
   UI.flash('#5ff3ff', .3);
@@ -299,7 +299,7 @@ SCRIPTS.D1 = async () => {
   const spawn3 = () => [1000, 1090, 1180].map(x => World.add(new Dummy(x, GY, 1)));
   let ds = spawn3();
   P().stat.pierce = 0;
-  lock(false); UI.hint = [['X', '관통탄']];
+  lock(false); UI.hint = [['X', '저격 (집중 후 자동 발사)']];
   UI.quest = { text: '관통탄으로 훈련용 에너미 3기 동시 타격' };
   while (P().stat.pierce < 3) {
     await until(() => P().stat.pierce >= 3 || ds.every(d => d.dead));
@@ -329,7 +329,7 @@ SCRIPTS.EX = async () => {
   const army = [];
   for (let i = 0; i < 7; i++) army.push(World.add(new Patrol(1500 + i * 90, GY, { speed: 60 })));
   army.forEach(a => { a.dir = -1; a.range = 9999; a.hittable = false; });
-  Script.run(async () => { for (let i = 0; i < 90; i++) { World.camLock.x = 200 + i * 6; await wait(1 / 30); } });
+  Script.run(async () => { for (let i = 0; i < 90; i++) { if (!World.camLock || World.id !== 'EX') break; World.camLock.x = 200 + i * 6; await wait(1 / 30); } });
   sfx('alarm'); World.shake(4, 1);
   await wait(1.2);
   sfx('radio'); await say('eon', '프로메! 들리니? 판도라가 — 몰려오고 있어 — 놈들이 패스키가 없어진 걸 눈치챈 것 같아!', { radio: true });
@@ -372,7 +372,7 @@ SCRIPTS.A3 = async () => {
 // --- 8씬: 복도 (TUTO_C_03) ---
 SCRIPTS.C3 = async () => {
   UI.bubble(T(), '이번엔 진짜 빠져나가야 해!', 2.5);
-  UI.quest = { text: '본부 밖으로 탈출' };
+  UI.quest = { text: '본부 밖으로 탈출' }; UI.hint = [['← →', '이동'], ['Space', '잔해 넘기']];
   Script.run(async () => { while (true) { await wait(rand(1.5, 3)); sfx('quake'); World.shake(6, .6); } });
   arrow('right');
   await until(() => P().x > 2200);
@@ -422,7 +422,7 @@ async function battle(waves, introLine) {
 
 // --- 10씬: 전투 스테이지 1 (TUTO_F_01) ---
 SCRIPTS.F1 = async () => {
-  UI.hint = [['Z', '공격'], ['X', '관통탄'], ['Shift', '대시']];
+  UI.hint = [['Z', '공격'], ['X', '저격'], ['Shift', '대시'], ['E', '모듈 창']];
   Script.run(async () => { await wait(5); UI.hint = null; });
   await battle([
     [() => new Patrol(900, GY), () => new Patrol(1450, GY)],
@@ -470,7 +470,6 @@ SCRIPTS.G1 = async () => {
 // --- 12씬: 선착장 · 헬테 전투 · 엔딩 (TUTO_H_01) ---
 SCRIPTS.H1 = async () => {
   const p = P();
-  if (G.bossRush) return bossRushH1();
   if (p.hp < p.maxHp / 2) p.hp = Math.ceil(p.maxHp / 2); // 보스전 시작 시 체력 50% 보장
   const h = World.add(new Helte(1150, GY)); h.face = -1;
   World.boss = h;
@@ -506,7 +505,7 @@ SCRIPTS.H1 = async () => {
   await say('teus', '앗, 데미우르고스의 도면이잖아! 나한테 줘!');
   sfx('pickup');
   await UI.infoBox({ title: '도면', en: 'Blueprint', icon: (c, x, y) => { c.save(); c.translate(x, y); c.fillStyle = '#cfe8ff'; rrect(c, -34, -24, 68, 48, 4); c.fill(); c.strokeStyle = '#2f6fb0'; c.lineWidth = 2; for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(-26, -14 + i * 10); c.lineTo(26, -14 + i * 10); c.stroke(); } c.beginPath(); c.arc(10, 0, 12, 0, Math.PI * 2); c.stroke(); c.restore(); },
-    body: '데미우르고스의 기술이 담긴 설계도. 테우스가 분석하면 새로운 모듈을 만들 수 있다.\n\n[공격 모듈] 관통하지 않는 탄알 4발을 발사한다.' });
+    body: '데미우르고스의 기술이 담긴 도면. 테우스가 분석하면 새로운 모듈을 만들 수 있다.\n\n[공격 모듈] 관통하지 않는 탄알 4발을 발사한다.' });
   Mods.give('spread');
   await say('teus', '이 도면이면 탄알을 네 갈래로 퍼뜨리는 \'확산탄 모듈\'을 만들 수 있겠어!');
   try { localStorage.setItem('prome_cleared', '1'); } catch (e) { }
@@ -523,23 +522,3 @@ SCRIPTS.H1 = async () => {
   return new Promise(() => { });
 };
 
-// 보스 도전 (타이틀에서 해금) — 모든 모듈 장착 상태로 헬테와 재대결
-async function bossRushH1() {
-  const h = World.add(new Helte(1150, GY)); h.face = -1; World.boss = h;
-  World.minX = 60; World.maxX = 1540;
-  lock(true); await wait(.6);
-  await say('helte', '또 왔구나, 프로메. 이번엔 봐주지 않을 거야.');
-  UI.hint = [['E', '모듈 창'], ['X', '확산탄']];
-  Script.run(async () => { await wait(5); UI.hint = null; });
-  const t0 = World.t;
-  h.showBar = true; h.active = true; lock(false);
-  await until(() => h.down);
-  const sec = World.t - t0;
-  lock(true); h.showBar = false; Music.play('ending');
-  await wait(1);
-  UI.toast('보스 도전 클리어!', `기록 ${sec.toFixed(1)}초`);
-  await say('helte', '(웃으며) ...강해졌구나, 프로메.');
-  await UI.fadeTo(1, 1.2);
-  UI.reset(); G.bossRush = false; TitleScene.start();
-  return new Promise(() => { });
-}
