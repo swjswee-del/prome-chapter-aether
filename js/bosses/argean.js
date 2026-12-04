@@ -8,6 +8,8 @@
   const GOLD = '#d9b25a', GOLD_D = '#a8843a', COAT = '#f4f2ec', COAT_S = '#d9dce6', NAVY = '#22304f';
   const HAIR = '#e9edf3', HAIR_S = '#bfc7d3', EYE = '#c9b6ff', BOLT = '#bfe3ff', BOLT_C = '#5aa8ff';
   const STONE_Y = 110;
+  // 다섯 부유석의 색 (헬테·로나스·이페스·오큘러스·아르제안) — 밝은 대리석 위에서도 보이도록 채도를 높였다
+  const STONE_COLS = ['#22c55e', '#f5a300', '#e5384f', '#4f63ea'], STONE_BLUE = '#2f8cff', RIM = '#10203f';
   const stonePos = (lv, t) => ({ x: (lv ? lv.w : 1600) / 2, y: STONE_Y + Math.sin(t * .9) * 8 });
 
   function zap(big) {
@@ -91,6 +93,44 @@
     c.restore();
   }
 
+  // 아이기스: 청동·황금 방패 (고르곤 없이 번개 룬 문양)
+  function drawAegis(c, x, y, dir, t, k, hit) {
+    c.save(); c.translate(x, y); c.scale(k, k); c.globalAlpha *= Math.min(1, k * 1.4);
+    const R = 32;
+    c.shadowColor = '#ffd166'; c.shadowBlur = 16 + (hit ? 16 : 0);
+    const g = c.createRadialGradient(-6, -8, 3, 0, 0, R); g.addColorStop(0, '#fff2c2'); g.addColorStop(.55, '#e0b24a'); g.addColorStop(1, '#8a5a22');
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 6.3); c.fill();
+    c.shadowBlur = 0; c.lineWidth = 4; c.strokeStyle = '#3a220c'; c.stroke();
+    c.strokeStyle = '#5a3b1c'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, R - 8, 0, 6.3); c.stroke();
+    c.save(); c.rotate(t * .8);
+    for (let i = 0; i < 8; i++) { c.rotate(Math.PI / 4); c.beginPath(); c.moveTo(R - 18, 0); c.lineTo(R - 14, -3); c.lineTo(R - 10, 1); c.lineTo(R - 7, -2); c.stroke(); }
+    c.restore();
+    c.fillStyle = '#1d2f5a'; c.beginPath(); c.moveTo(0, -9); c.lineTo(7, 0); c.lineTo(0, 9); c.lineTo(-7, 0); c.closePath(); c.fill();
+    c.fillStyle = '#bfe3ff'; c.beginPath(); c.moveTo(0, -4); c.lineTo(3, 0); c.lineTo(0, 4); c.lineTo(-3, 0); c.closePath(); c.fill();
+    c.restore();
+  }
+  // 성스러운 참나무 피뢰침: 낙뢰를 끌어당기는 기둥 (3번 맞으면 쓰러진다)
+  function drawOakRod(c, r, gy, t) {
+    const k = r.state === 'grow' ? easeOut(clamp(r.t / .6, 0, 1)) : r.state === 'break' ? 1 - r.t / .5 : 1;
+    if (k <= .02) return;
+    c.save(); c.translate(r.x, gy); c.globalAlpha *= Math.min(1, k * 1.3);
+    // 끌어당기는 범위 표시 (바닥의 초록 점선)
+    c.save(); c.strokeStyle = 'rgba(34,120,58,.55)'; c.lineWidth = 2; c.setLineDash([8, 8]); ell(c, 0, -3, 120, 7); c.stroke(); c.restore();
+    const H = 120 * k;
+    c.fillStyle = '#6b4a2b'; c.fillRect(-9, -H, 18, H); c.fillStyle = '#4a321c'; for (let i = -6; i <= 4; i += 5) c.fillRect(i, -H + 6, 2, H - 12);
+    c.fillStyle = '#d9b25a'; c.fillRect(-11, -8, 22, 6); c.fillRect(-11, -H * .62, 22, 5);
+    // 참나무 잎 왕관
+    c.fillStyle = '#2f8f45'; c.strokeStyle = '#143d20'; c.lineWidth = 2;
+    for (const [ox, oy, rx, ry] of [[-17, -H - 4, 14, 9], [17, -H - 4, 14, 9], [0, -H - 16, 17, 12], [-9, -H - 12, 11, 8], [9, -H - 12, 11, 8]]) { ell(c, ox, oy, rx, ry); c.fill(); c.stroke(); }
+    // 황금 피뢰침 끝
+    c.strokeStyle = '#d9b25a'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -H - 26); c.lineTo(0, -H - 44); c.stroke();
+    c.fillStyle = r.glow > 0 ? '#ffffff' : '#ffe08a'; c.shadowColor = '#ffe08a'; c.shadowBlur = 10 + 20 * r.glow;
+    c.beginPath(); c.moveTo(0, -H - 54); c.lineTo(5, -H - 44); c.lineTo(0, -H - 36); c.lineTo(-5, -H - 44); c.closePath(); c.fill(); c.shadowBlur = 0;
+    if (r.glow > 0) { c.globalAlpha *= r.glow; drawBolt(c, 0, -H - 46, rand(-26, 26), -H - 86, 2, '#ffffff', 5, 6); drawBolt(c, 0, -H - 46, rand(-26, 26), -H - 80, 2, '#fff2c2', 5, 6); }
+    c.globalAlpha = 1; for (let i = 0; i < 3; i++) { c.fillStyle = i < r.hits ? '#ff8a3c' : 'rgba(40,40,40,.45)'; c.beginPath(); c.arc(-12 + i * 12, 12, 4, 0, 6.3); c.fill(); }
+    c.restore();
+  }
+
   // ----- 아르제안 그리기 (발밑 기준) -----
   function drawArgean(c, x, y, face, st = {}) {
     const t = st.t || 0;
@@ -148,6 +188,9 @@
       c.strokeStyle = GOLD; c.lineWidth = 3; c.beginPath(); c.moveTo(-40, 0); c.lineTo(34, 0); c.stroke();
       c.fillStyle = BOLT; c.shadowColor = BOLT_C; c.shadowBlur = st.glow ? 22 : 10;
       c.beginPath(); c.moveTo(34, -6); c.lineTo(58, 0); c.lineTo(34, 6); c.closePath(); c.fill();
+      // 홀(왕홀) 끝의 독수리 머리
+      c.shadowBlur = 0; c.fillStyle = GOLD; c.beginPath(); c.arc(-40, -1, 6, 0, 6.3); c.fill(); c.fillStyle = GOLD_D; c.beginPath(); c.moveTo(-45, -3); c.lineTo(-53, 0); c.lineTo(-45, 3); c.closePath(); c.fill(); c.fillStyle = '#1b2a55'; c.fillRect(-41, -3, 2, 2);
+      c.shadowBlur = st.glow ? 22 : 10; c.shadowColor = BOLT_C;
       if (st.glow) drawBolt(c, 36, 0, 70 + Math.random() * 20, rand(-10, 10), 1.5, BOLT, 5, 6);
       c.restore();
     } else if (st.cast) {
@@ -208,6 +251,12 @@
     c.fillStyle = '#e3e7ef'; rrect(c, -30, -4, 60, 12, 4); c.fill(); c.fillStyle = GOLD; c.fillRect(-30, -4, 60, 2);
     // 팔걸이
     c.fillStyle = '#e3e7ef'; rrect(c, -34, -22, 10, 22, 3); c.fill(); rrect(c, 24, -22, 10, 22, 3); c.fill();
+    // 독수리 날개 장식 (등받이 양쪽)
+    for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const ang = -.35 - i * .2, len = 34 - i * 5, bx = sd * 24, by = -64, tx = bx + sd * Math.cos(ang) * len, ty = by + Math.sin(ang) * len + 4;
+      c.fillStyle = i % 2 ? '#fff6dc' : '#f0d58c'; c.strokeStyle = GOLD_D; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(bx, by + i * 3); c.lineTo(tx, ty); c.lineTo(bx + sd * 2, by + 8 + i * 3); c.closePath(); c.fill(); c.stroke();
+    }
     // 꼭대기 푸른 보석
     c.fillStyle = BOLT_C; c.shadowColor = BOLT_C; c.shadowBlur = 14 + Math.sin(t * 3) * 4;
     c.beginPath(); c.moveTo(0, -104); c.lineTo(6, -94); c.lineTo(0, -86); c.lineTo(-6, -94); c.closePath(); c.fill();
@@ -232,6 +281,9 @@
       this.phase3 = false; this.form = 0; this.zs = []; this.zq = []; this.zqT = 0; this.after = []; this.decor = []; this.finaleDone = false;
       this.phaseMarks = [.6, .3]; this.stage3Hp = .3; this.shock = null; World.argeanStage = 1;
       this.zb = []; this.eagles = []; this.need = 5; this.dodged = 0; this.fireT = 1; this.holdT = 0; this.wp = null; this.fx = x; this.fy = feetY - 44; this.spentDur = 4; this.orbs = [];
+      // 신화 요소: 성스러운 참나무 피뢰침 · 아이기스 · 다섯 부유석의 심판
+      this.rods = []; this.rodT = 0; this.rodTip = false; this.introDone = false;
+      this.aegis = { on: false, dir: 1, t: 0, deploy: 0, cd: 6, turnT: 0, turnFx: 0, hitFx: 0, said: false };
       this.face = -1;
       this.syncSeat();
     }
@@ -241,6 +293,7 @@
     syncSeat() { this.w = 40; this.h = 62; this.x = this.homeX - 20; this.y = this.throneY - 62; }
     setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
     facePlayer() { const p = World.player; if (p) this.face = p.cx > this.cx ? 1 : -1; }
+    get aegisUp() { return this.aegis.on && this.aegis.deploy <= 0; }
     hazardsIdle() { return !this.marks.length && !this.queue.length && !this.waves.length && !this.beam && !this.chain && !this.zs.length && !this.zq.length; }
 
     // 막혔을 때 피드백 (옥좌의 장벽)
@@ -248,6 +301,10 @@
       if (this.invul) {
         if (this.active && !this.down && (!this.phase2 || this.phase3)) { Particles.burst(this.cx, this.cy, 6, { color: BOLT, glow: true, max: 160 }); if (Audio2.ac) Audio2.tone(1800, .06, 'square', .04); }
         return;
+      }
+      // 아이기스: 정면(방패가 향한 쪽)에서 오는 공격은 피해가 1/4로 줄어든다 — 뒤로 돌아 때려야 한다
+      if (this.aegisUp && src && src.cx !== undefined && src.cx !== this.cx && (src.cx > this.cx ? 1 : -1) === this.aegis.dir) {
+        dmg *= .25; this.aegis.hitFx = .25; Particles.burst(this.cx + this.aegis.dir * 34, this.cy, 6, { color: '#ffd166', glow: true, max: 260 }); if (Audio2.ac) Audio2.tone(2400, .05, 'square', .05);
       }
       if (this.phase3 && this.state === 'spent') { dmg *= 1.6; Particles.burst(this.cx, this.cy, 5, { color: '#ffe08a', glow: true, max: 220 }); } // 에너지가 고갈된 틈: 받는 피해 증가
       super.hurt(dmg, src, o);
@@ -261,7 +318,7 @@
     die() {
       this.hp = 0; this.down = true; this.active = false;
       this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.thrust = null;
-      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.orbs = [];
+      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.orbs = []; this.rods = []; this.aegis.on = false;
       if (!this.phase2) { this.phase2 = true; this.throneOn = false; this.landGround(); }
       this.setState('down');
       this.flashT = .4; UI.flash('#ffffff', .7);
@@ -279,6 +336,49 @@
       for (const [n, w] of pool) if ((r -= w) <= 0) { pk = n; break; }
       h.push(pk); if (h.length > 4) h.shift();
       return pk;
+    }
+
+    // 성스러운 참나무 피뢰침: 낙뢰를 끌어당긴다 (3번 맞으면 쓰러지고 4초 뒤 다른 곳에 다시 자란다)
+    updateRods(dt) {
+      const a = this.arena, gy = this.gy;
+      const on = this.active && !this.down && !this.phase3 && this.state !== 'transition' && this.state !== 'awaken';
+      for (const r of this.rods) { r.t += dt; r.glow = Math.max(0, r.glow - dt * 2); if (r.state === 'grow' && r.t >= .6) r.state = 'alive'; if (r.state === 'break' && r.t >= .5) r.state = 'gone'; }
+      this.rods = this.rods.filter(r => r.state !== 'gone');
+      if (!on) return;
+      this.rodT -= dt;
+      if (this.rods.filter(r => r.state !== 'break').length < 2 && this.rodT <= 0) {
+        for (let tr = 0; tr < 14; tr++) {
+          const x = rand(a.x0 + 150, a.x1 - 150);
+          if (this.rods.some(r => Math.abs(r.x - x) < 360) || (!this.phase2 && Math.abs(x - this.homeX) < 140)) continue;
+          this.rods.push({ x, hits: 0, glow: 0, state: 'grow', t: 0 }); this.rodT = this.rods.length < 2 ? .8 : 0; sfx('open');
+          if (!this.rodTip) { this.rodTip = true; UI.toast('참나무 피뢰침', '낙뢰는 가까운 참나무 기둥에 끌려가요. 기둥 곁에 서면 안전해요'); }
+          break;
+        }
+      }
+    }
+    // 아이기스(2단계): 5초 동안 정면 방어, 1.4초마다 방패가 프로메 쪽으로 돌아선다
+    updateAegis(dt) {
+      const ae = this.aegis, p = World.player;
+      if (!this.phase2 || this.phase3 || this.down || !this.active) { ae.on = false; return; }
+      ae.hitFx = Math.max(0, ae.hitFx - dt); ae.turnFx = Math.max(0, ae.turnFx - dt);
+      if (ae.on) {
+        ae.t += dt; ae.deploy = Math.max(0, ae.deploy - dt); ae.turnT -= dt;
+        if (ae.turnT <= 0 && ae.deploy <= 0 && p) { const nd = p.cx > this.cx ? 1 : -1; if (nd !== ae.dir) { ae.dir = nd; ae.turnFx = .25; sfx('blink'); } ae.turnT = 1.4; }
+        if (ae.t >= 5) { ae.on = false; ae.cd = rand(7, 9); }
+      } else if (this.state !== 'transition' && this.state !== 'awaken') {
+        ae.cd -= dt;
+        if (ae.cd <= 0) { ae.on = true; ae.t = 0; ae.deploy = .5; ae.turnT = 1.4; ae.dir = p && p.cx > this.cx ? 1 : -1; sfx('open'); if (!ae.said) { ae.said = true; UI.bubble(this, '…이지스. 정면으로는 닿지 않는다.', 2.6); } }
+      }
+    }
+    // 다섯 부유석의 심판: 헬테·로나스·이페스·오큘러스의 부유석 색(초록·노랑·빨강·남청) 낙뢰가 차례로, 마지막에 아르제안의 푸른 대신석이 가운데에 떨어진다
+    startStones() {
+      const a = this.arena, mid = (a.x0 + a.x1) / 2, xs = [0, 1, 2, 3].map(i => lerp(a.x0 + 150, a.x1 - 150, i / 3));
+      const sh = arr => { const r = arr.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(rand(0, i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
+      const order = sh([0, 1, 2, 3]), cols = sh(STONE_COLS);
+      this.queue = []; this.qT = 0;
+      order.forEach((xi, i) => this.queue.push({ at: i * .5, x: xs[xi], tele: .8, col: cols[i], w: 64 }));
+      this.queue.push({ at: 2.2, x: mid, tele: 1.0, col: STONE_BLUE, w: 96, big: true });
+      sfx('warn'); hum();
     }
 
     // 30% 이하: 푸른 초월 형태로 각성 (연출 약 2.4초, 그동안 무적)
@@ -396,8 +496,12 @@
     }
     spawnMark(q) {
       const p = World.player;
-      const x = q.x === null ? clamp((p ? p.cx : this.cx) + rand(-24, 24), this.arena.x0 + 20, this.arena.x1 - 20) : q.x;
-      this.marks.push({ x, t: 0, tele: q.tele, hit: false });
+      let x = q.x === null ? clamp((p ? p.cx : this.cx) + rand(-24, 24), this.arena.x0 + 20, this.arena.x1 - 20) : q.x, rod = null;
+      if (!q.col) { // 일반 낙뢰는 가까운(120px 이내) 참나무 피뢰침으로 끌려간다
+        let best = 120; for (const r of this.rods) if (r.state === 'alive' && Math.abs(r.x - x) < best) { best = Math.abs(r.x - x); rod = r; }
+        if (rod) x = rod.x;
+      }
+      this.marks.push({ x, t: 0, tele: q.tele, hit: false, col: q.col, w: q.w || 52, rod, big: !!q.big });
     }
     updateHazards(dt) {
       const p = World.player, gy = this.gy;
@@ -408,7 +512,9 @@
         if (!m.hit && m.t >= m.tele) {
           m.hit = true; zap(false); World.shake(4, .12);
           Particles.burst(m.x, gy - 4, 10, { color: BOLT, glow: true, max: 240, g: 400 });
-          if (p && overlap({ x: m.x - 26, y: 0, w: 52, h: gy }, p)) p.damage(2, { cx: m.x });
+          if (m.rod) { m.rod.hits++; m.rod.glow = 1; sfx('beep'); if (m.rod.hits >= 3) { m.rod.state = 'break'; m.rod.t = 0; this.rodT = 4; Particles.burst(m.rod.x, gy - 60, 14, { color: '#d9b25a', glow: true, max: 260, g: 500 }); } }
+          if (m.big) { World.shake(7, .2); zap(true); }
+          if (p && overlap({ x: m.x - (m.w || 52) / 2, y: 0, w: m.w || 52, h: gy }, p)) p.damage(2, { cx: m.x });
         }
       }
       this.marks = this.marks.filter(m => m.t < m.tele + .25);
@@ -501,9 +607,10 @@
 
     // ----- 1페이즈 -----
     startP1Attack() {
-      const pk = this.pick([['bolts', 4], ['ring', 2.5], ['beam', 2.5]]);
+      const pk = this.pick([['bolts', 4], ['ring', 2.5], ['beam', 2.5], ['stones', 2.2]]);
       this.cur = pk; this.setState('p1cast'); this.cast = true;
       if (pk === 'bolts') this.queueBolts(false);
+      else if (pk === 'stones') this.startStones();
       else if (pk === 'ring') { hum(); this.ringPending = .7; }
       else if (pk === 'beam') {
         const p = World.player, a = this.arena, mid = (a.x0 + a.x1) / 2, left = p && p.cx < mid;
@@ -518,7 +625,7 @@
 
     // ----- 3단계: 푸른 초월 형태 -----
     startAwaken() {
-      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.orbs = [];
+      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.orbs = []; this.rods = []; this.aegis.on = false;
       this.cast = false; this.glow = false; this.spear = undefined; this.alpha = 1; this.ghost = null; this.awSaid = false; this.decorT = 0;
       this.setState('awaken'); this.invul = true; sfx('quake'); World.shake(6, 1);
     }
@@ -560,12 +667,13 @@
     }
     // ----- 2페이즈 -----
     startP2Attack(forced) {
-      const pk = forced || this.pick([['step', 4], ['bolts', 3], ['ring', 2], ['chain', 2.5], ['beam', 1.5]]);
+      const pk = forced || this.pick([['step', 4], ['bolts', 3], ['ring', 2], ['chain', 2.5], ['beam', 1.5], ['stones', 1.6]]);
       this.cur = pk;
       if (pk === 'step') { this.setState('stepOut'); sfx('blink'); }
       else {
         this.setState('cast2'); this.cast = true; this.facePlayer();
         if (pk === 'bolts') this.queueBolts(true);
+        else if (pk === 'stones') this.startStones();
         else if (pk === 'ring') { hum(); this.ringPending = .5; this.ring2 = true; }
         else if (pk === 'beam') { const a = this.arena, p = World.player, l2r = p && p.cx > (a.x0 + a.x1) / 2; this.beam = { t: 0, tele: 1.0, dur: 1.8, x0: l2r ? a.x0 + 30 : a.x1 - 30, x1: l2r ? a.x1 - 30 : a.x0 + 30, tx: l2r ? a.x0 + 30 : a.x1 - 30 }; hum(); }
         else if (pk === 'chain') {
@@ -590,7 +698,8 @@
       this.invul = !this.active || this.down || this.state === 'transition' || this.state === 'awaken' || this.alpha < .3 ||
         (!this.phase2 && !(this.state === 'window' || (this.state === 'descend' && this.st > .4))) ||
         (this.phase3 && this.state !== 'spent'); // 3단계: 날아다니는 동안은 무적, 에너지가 고갈되어 바닥에 떨어졌을 때만 타격 가능
-      this.updateHazards(dt);
+      this.updateHazards(dt); this.updateRods(dt); this.updateAegis(dt);
+      if (this.active && !this.introDone) { this.introDone = true; this.shock = { t: 0 }; zap(true); World.shake(5, .3); UI.flash('#ffffff', .3); } // 왕좌 의식: 등장 연출
       // 3단계 연출: 초월 형태 수치 · 번개 스파크 · 잔상 · 충격파 · 하늘 번개
       World.argeanStage = this.phase3 ? 3 : this.phase2 ? 2 : 1;
       if (this.phase3) this.form = Math.min(1, this.form + dt * 3);
@@ -742,19 +851,24 @@
 
     draw(c) {
       const gy = this.gy, t = this.t, lv = World.lv;
-      // 낙뢰 예고 · 낙뢰
+      // 성스러운 참나무 피뢰침
+      for (const r of this.rods) drawOakRod(c, r, gy, t);
+      // 낙뢰 예고 · 낙뢰 (부유석 낙뢰는 각자의 색 + 어두운 윤곽으로 밝은 대리석 위에서도 잘 보인다)
       for (const m of this.marks) {
+        const col = m.col || null, hw = (m.w || 52) / 2;
         if (m.t < m.tele) {
           const k = m.t / m.tele, pulse = .5 + Math.sin(t * 30) * .3;
-          c.save(); c.strokeStyle = `rgba(191,227,255,${.4 + k * .5})`; c.lineWidth = 2 + k * 2; c.shadowColor = BOLT_C; c.shadowBlur = 12;
-          ell(c, m.x, gy - 2, 30 - k * 10, 7 - k * 2); c.stroke();
-          c.globalAlpha = .25 + k * .35 * pulse; c.setLineDash([6, 10]); c.beginPath(); c.moveTo(m.x, 0); c.lineTo(m.x, gy - 8); c.stroke(); c.setLineDash([]);
-          c.fillStyle = `rgba(90,168,255,${.08 + k * .14})`; c.fillRect(m.x - 26, gy - 160, 52, 158);
+          c.save(); c.shadowColor = col || BOLT_C; c.shadowBlur = 12;
+          c.strokeStyle = 'rgba(16,32,63,.75)'; c.lineWidth = 6 + k * 2; ell(c, m.x, gy - 2, hw + 4 - k * 10, 8 - k * 2); c.stroke();
+          c.strokeStyle = col || `rgba(191,227,255,${.4 + k * .5})`; c.lineWidth = 2 + k * 2; ell(c, m.x, gy - 2, hw + 4 - k * 10, 8 - k * 2); c.stroke();
+          c.globalAlpha = .3 + k * .4 * pulse; c.strokeStyle = col || BOLT; c.setLineDash([6, 10]); c.beginPath(); c.moveTo(m.x, 0); c.lineTo(m.x, gy - 8); c.stroke(); c.setLineDash([]);
+          c.globalAlpha = 1; c.fillStyle = col ? col + '33' : `rgba(90,168,255,${.08 + k * .14})`; c.fillRect(m.x - hw, gy - 160, hw * 2, 158);
+          if (col) { c.strokeStyle = RIM; c.lineWidth = 2; c.strokeRect(m.x - hw, gy - 160, hw * 2, 158); drawOcta(c, m.x, gy - 190, m.big ? 15 : 10, t, col); }
           c.restore();
         } else {
           const k = 1 - (m.t - m.tele) / .25;
-          c.save(); c.globalAlpha = k; drawBolt(c, m.x + rand(-20, 20), World.cam.y - 10, m.x, gy, 5, BOLT, 12, 18);
-          c.fillStyle = `rgba(220,240,255,${.5 * k})`; ell(c, m.x, gy - 4, 46, 12); c.fill(); c.restore();
+          c.save(); c.globalAlpha = k; if (col) drawBolt(c, m.x + rand(-20, 20), World.cam.y - 10, m.x, gy, m.big ? 9 : 6, RIM, 12, 18); drawBolt(c, m.x + rand(-20, 20), World.cam.y - 10, m.x, gy, m.big ? 7 : 5, col || BOLT, 12, 18);
+          c.fillStyle = col ? col + '99' : `rgba(220,240,255,${.5 * k})`; ell(c, m.x, gy - 4, hw + 20, 12); c.fill(); c.restore();
         }
       }
       // 심판의 고리
@@ -935,9 +1049,20 @@
         if (this.alpha > .05) drawShadow(c, this.cx, gy, 20);
         if (this.down) { c.save(); c.translate(this.cx, this.feet); drawArgean(c, 0, 0, this.face, { t, down: true, form: this.form }); c.restore(); }
         else {
+          const ae = this.aegis;
+          if (ae.on) { // 방패가 향한 쪽을 반투명 호로 표시
+            c.save(); c.strokeStyle = `rgba(224,178,74,${.35 + .25 * Math.sin(t * 8)})`; c.lineWidth = 3; c.shadowColor = '#ffd166'; c.shadowBlur = 10;
+            c.beginPath(); c.arc(this.cx, this.cy, 52, ae.dir > 0 ? -1.0 : Math.PI - 1.0, ae.dir > 0 ? 1.0 : Math.PI + 1.0); c.stroke(); c.restore();
+          }
           const aw = this.state === 'awaken', kn = this.state === 'spent' || this.state === 'fall', hov = aw ? Math.sin(Math.min(1, (this.awakenK || 0)) * Math.PI * .5) * 26 : 0;
           drawArgean(c, this.cx, this.feet - hov, this.face, { t, spear: this.spear, glow: this.glow, cast: this.cast, alpha: this.alpha, walk: this.walk, flash: this.flashT > 0, form: kn ? this.form * .3 : this.form, awaken: aw ? (this.awakenK || 0) : undefined,
             fly: this.state === 'fly' || this.state === 'finale' || this.state === 'rise', kneel: kn, wings: kn ? 0 : (aw ? (this.awakenK || 0) : (this.phase3 ? 1 : 0)) });
+        }
+        if (this.aegis.on && !this.down) {
+          const ae = this.aegis, k = clamp(1 - ae.deploy / .5, 0, 1);
+          drawAegis(c, this.cx + ae.dir * 38, this.cy - 4, ae.dir, t, k, ae.hitFx > 0 || ae.turnFx > 0);
+          c.save(); c.textAlign = 'center'; c.font = font(13, true); c.lineWidth = 3; c.strokeStyle = 'rgba(16,32,63,.85)'; const tx = this.cx, ty = this.y - 26, msg = ae.deploy > 0 ? '아이기스 전개!' : '정면 방어 — 뒤로 돌아라';
+          c.strokeText(msg, tx, ty); c.fillStyle = '#ffe08a'; c.fillText(msg, tx, ty); c.restore();
         }
       }
     }
@@ -1065,7 +1190,7 @@
 
   BOSSES.argean = {
     id: 'argean', order: 5, name: '아르제안', title: '데미우르고스 아르제안', ref: '제우스', place: '제니스 정상',
-    desc: '아에테르의 최고 권력자. 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 번개를 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 번개 구체를 쏜다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능.',
+    desc: '아에테르의 최고 권력자. 다섯 부유석의 심판·참나무 피뢰침·아이기스 방패로 싸우다 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 번개를 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 번개 구체를 쏜다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능.',
     stars: 5, theme: 'summit', music: 'boss', spawnX: 800, color: '#7fb8ff',
     cls: () => Argean,
     portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawArgean(c, 0, 0, -1, { t: G.t }); c.restore(); },
