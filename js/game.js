@@ -5,6 +5,14 @@ const GameScene = {
     // 일시정지 (Esc)
     if (UI.pause) { UI.updatePause(dt); return; }
     if (Input.hit('back') && !UI.modules && !UI.choice && !UI.info && World.player && !World.player.downed) { UI.openPause(); return; }
+    // Shift + H: 보스 체력을 바로 50%로 (2페이즈 진입 확인용)
+    if (Input.pressed['KeyH'] && (Input.down['ShiftLeft'] || Input.down['ShiftRight']) && !UI.busy()) {
+      const b = World.boss;
+      if (b && b.active && !b.down && b.hp > b.maxHp / 2) {
+        b.hp = b.maxHp / 2; b.flashT = .15; sfx('hit'); UI.flash('#ffffff', .25); UI.toast('보스 체력 50%');
+        if (b.afterDamage) b.afterDamage(); else if (b.onHurt) b.onHurt(0, World.player, {});
+      }
+    }
     const wasBusy = UI.busy();
     UI.update(dt);
     if (wasBusy) Input.pressed = {}; // 대화를 넘긴 키가 공격·점프로 이어지지 않게
