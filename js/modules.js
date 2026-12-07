@@ -28,9 +28,16 @@ const MODULES = {
   solar: { name: '태양 화염 모듈', slot: 'red', desc: '공격에 맞은 적이 2초간 불타 초당 1 피해를 입는다.', from: '로나스의 도면 · 태양의 화살' },
   blast: { name: '폭렬 탄두 모듈', slot: 'red', desc: '저격 관통탄이 적중한 자리에서 폭발해 주변 적에게 피해 2.', from: '이페스의 도면 · 판도라 폭약 공정' },
   drain: { name: '그림자 흡수 모듈', slot: 'red', desc: '근접 공격을 5번 적중시킬 때마다 HP 1을 회복한다.', from: '오큘러스의 도면 · 감시자의 시선' },
-  surge: { name: '군주의 위광 모듈', slot: 'red', desc: '연속 적중 시 위력이 쌓여 피해가 최대 +60%까지 오른다.', from: '아르제안의 도면 · 다섯 왕좌의 권위' },
+  surge: { name: '군주의 위광 모듈', slot: 'red', desc: '연속 적중 시 위력 상승. 5중첩에 왕의 일격!', how: '연속 적중 시 중첩마다 피해 +12% (4중첩까지, 최대 +48%). 5번째 적중에서 「왕의 일격」이 터진다: 중첩이 사라지고 다음 근접 3번이 2배 피해. 피격하면 중첩이 사라진다.', from: '아르제안의 도면 · 다섯 왕좌의 권위' },
   lboom: { name: 'L 부메랑 모듈', slot: 'red', desc: '근접 3타 마지막에 L자 부메랑이 날아갔다 돌아오며 두 번 때린다.', from: '엘봇의 밈 데이터 · L을 가져가' },
-  spread: { name: '확산탄 모듈', slot: 'red', desc: '원거리 공격이 관통하지 않는 탄알 4발로 바뀐다.', from: '헬테에게 받은 데미우르고스의 도면' },
+  spread: { name: '확산탄 모듈', slot: 'red', desc: '원거리가 탄알 4발로. 가까울수록 아프다.', how: '원거리 공격이 관통하지 않는 탄알 4발로 바뀐다. 발사 지점에서 120px 안에서 맞으면 피해 2배, 250px 넘게 날아가서 맞으면 0.6배.', from: '헬테에게 받은 데미우르고스의 도면' },
+  // ----- 공격 모듈 확장 6종: 각 모듈은 entities.js 의 `// [MOD:id] 시작 ~ 끝` 블록과 짝이다 (MODULES 에서 지우면 죽은 코드가 된다) -----
+  brand: { name: '그림자 낙인 모듈', slot: 'red', desc: '저격에 맞은 적에 낙인. 근접 적중 시 폭발.', how: '저격 관통탄에 맞은 적에게 6초간 보라색 낙인이 찍힌다. 낙인이 찍힌 적에게 근접 공격이 적중하면 낙인이 터져 추가 피해 3. 이미 찍힌 적은 시간만 갱신된다.', from: '오큘러스의 도면 · 감시자의 표식' },
+  overload: { name: '과부하 코어 모듈', slot: 'red', desc: 'S 를 길게 눌러 충전. 피해 1 → 3 → 5.', how: 'S 를 짧게 누르면 기존 저격, 길게 누르면 코어가 충전된다 (0.5초마다 1→2→3단계, 피해 1 / 3 / 5). 충전 중에는 이동 속도가 절반이고 피격하면 취소된다. 3단계에서 계속 누르면 과열되어 자동 발사.', from: '판도라 코어를 테우스가 개조' },
+  skydive: { name: '천공 강하 모듈', slot: 'red', desc: '공중에서 ↓ + A 로 급강하. 높을수록 아프다.', how: '공중에서 ↓ + A: 아래로 급강하해 착지 충격파(반경 110)가 적에게 피해 1.5~4.5 (낙하 거리 비례). 착지 후 0.35초 경직, 재사용 1.2초. 사다리 위에서는 쓸 수 없다.', from: '아르제안의 도면 · 하늘을 가르는 번개' },
+  satellite: { name: '달빛 위성 모듈', slot: 'red', desc: '3타 적중마다 위성 +1. S 로 한꺼번에 발사.', how: '근접 3타째가 적중할 때마다 달빛 위성이 1개 늘어 프로메 주위를 돈다 (최대 3). 위성은 닿은 적에게 피해 1.5. S 를 쏘면 위성 수만큼 소형 탄이 부채꼴로 나가고 위성이 모두 사라진다. 피격하면 위성 1개 소실.', from: '로나스의 도면 · 달빛의 호위' },
+  anvil: { name: '단조 모루 모듈', slot: 'red', desc: '엎드려 S 로 모루 설치. 3타로 쳐서 폭발.', how: '엎드린 채(↓) S: 그 자리에 모루를 설치 (6초, 1개, 재사용 3초). 모루를 근접 3타로 치면 파편이 터져 주변 적에게 피해 3. 저격탄이 모루를 지나가면 달궈져 범위가 2배.', from: '이페스의 도면 · 판도라 단조 공정' },
+  caduceus: { name: '카두케우스 반격 모듈', slot: 'red', desc: '투사체가 닿기 직전 A 로 반사. 피해 2.', how: '적 투사체가 닿기 직전(0.15초 이내)에 A 를 누르면 반사되어 적에게 피해 2. 빗나가면 그대로 맞는다. 빔 · 낙뢰 · 장판 같은 즉발 · 범위 공격은 반사할 수 없다. 성공 후 0.6초 재사용.', from: '헬테의 도면 · 날개 달린 지팡이' },
 };
 const Mods = {
   owned: [], eq: { red: null, green: null, blue: null }, locked: {},
@@ -58,7 +65,7 @@ function drawModIcon(c, x, y, id, s = 14) {
 }
 
 // ===== 모듈 창 (E): 공격 · 보조 · 이동 탭 =====
-const MOD_GEO = (() => { const w = 800, h = 470, x = W / 2 - w / 2, y = H / 2 - h / 2; return { w, h, x, y, ix: x + 350, tabY: y + 62, listY: y + 112, rowH: 64, rowS: 70, vis: 4 }; })();
+const MOD_GEO = (() => { const w = 800, h = 520, x = W / 2 - w / 2, y = H / 2 - h / 2; return { w, h, x, y, ix: x + 350, tabY: y + 62, listY: y + 112, rowH: 64, rowS: 70, vis: 4 }; })();
 // 글자가 칸을 넘치면 글자 크기를 줄이고, 그래도 넘치면 … 로 줄인다
 function fitText(c, text, x, y, maxW, px, bold) {
   let s = px; c.font = font(s, bold);
@@ -186,6 +193,12 @@ UI.drawModules = function (c, m) {
     c.fillStyle = '#bfe3ff'; fitText(c, md.desc, ix + 62, by + 40, 336, 12, false);
     c.fillStyle = 'rgba(255,255,255,.45)'; fitText(c, md.from, ix + 62, by + 57, 336, 12, false);
   });
+  // 선택한 모듈의 상세 설명 (목록 줄에는 한 줄 요약만 보이므로 조작법 · 수치를 여기에 보여 준다)
+  if (n) {
+    const md = MODULES[list[clamp(m.sel, 0, n - 1)]], dy = y + h - 120;
+    c.fillStyle = 'rgba(255,255,255,.05)'; rrect(c, x + 28, dy, w - 56, 62, 8); c.fill();
+    c.fillStyle = '#d6efff'; c.font = font(13); wrapText(c, md.how || md.desc, w - 84).slice(0, 3).forEach((ln, i) => c.fillText(ln, x + 42, dy + 20 + i * 17));
+  }
   // 안내
   c.textAlign = 'center';
   if (m.msgT > 0) { c.fillStyle = m.msg.includes('스테이지') ? '#ffb070' : '#ffe08a'; c.font = font(16, true); c.fillText(m.msg, W / 2, y + h - 46); }

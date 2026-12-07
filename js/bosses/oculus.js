@@ -499,7 +499,7 @@ class Oculus extends Enemy {
     this.watch = 0; this.known = { x: x - 220, y: feetY - 40, t: 0 }; this.locks = 0; this.lockCD = 0; this.aliveN = 0; this.rec = []; this.recT = 0;
     this.lanceQ = []; this.wait = null; this.sightT = 0; this.exposedSaid = false; this.shieldTold = false; this.alerts = []; this.rerunPath = null; this.lastShown = 0;
     this.veil = 1; this.revealT = 0; // 어둠의 투구: 0 = 완전히 안 보임
-    this.dazeCD = 0; this.dazeSaid = false; // 빈사 재발동 대기 · 안내 대사 (새 보스 인스턴스마다 초기화)
+    this.dazeCD = 0; this.dazeSaid = false; this.nullT = 0; // 빈사 재발동 대기 · 안내 대사 (새 보스 인스턴스마다 초기화)
   }
   // 안 보일 때의 말풍선은 위치를 드러내지 않게 화면 위쪽 고정
   bubblePos() { return this.unseen ? { x: World.cam.x + W / 2, y: World.cam.y + 220 } : { x: this.cx, y: this.y - 34 }; }
@@ -529,6 +529,11 @@ class Oculus extends Enemy {
   hurt(dmg, src, o) {
     if (this.unseen && src === World.teus) src.beamT = 0; // 포탑 광선이 위치를 알려 주지 않게
     if (this.invul) return;
+    // 카메라 불빛 밖(관측되지 않음)이면 맞혀도 체력이 닳지 않는다. 노출(카메라 전멸)·빈사·등장·전환·격파 중에는 revealed 라서 해당 없음
+    if (this.active && !this.down && !this.revealed && !this.inView(this)) {
+      if (this.nullT <= 0) { this.nullT = 1.2; this.alerts.push({ x: World.cam.x + W / 2, y: World.cam.y + 250, t: 0, text: '관측되지 않음 — 피해 무효', col: '#c9c3ff' }); } // 위치를 드러내지 않게 화면 위쪽 고정
+      return;
+    }
     const m = this.gate, mark = Particles.list.length;
     if (this.active && m < 1 && !this.down) { Particles.burst(this.cx, this.cy - 10, 4, { color: VIO, glow: true, max: 200 }); }
     if (this.active && m > 1 && !this.down) Particles.burst(this.cx, this.cy - 10, 5, { color: '#ffd27a', glow: true, max: 220 });
@@ -652,7 +657,7 @@ class Oculus extends Enemy {
     Entity.prototype.update.call(this, dt);
     const p = World.player, a = this.arena, sp = this.sp;
     this.invul = !this.active || this.down || this.alpha < .4;
-    this.st += dt; this.dazeCD = Math.max(0, this.dazeCD - dt);
+    this.st += dt; this.dazeCD = Math.max(0, this.dazeCD - dt); this.nullT = Math.max(0, this.nullT - dt);
     if (this.active && !this.spawned) { this.spawned = true; this.spawnEyes(3); if (p) this.known = { x: p.cx, y: p.cy, t: 0 }; this.st = 0; this.revealT = .8; }
     this.updateSight(dt);
     this.decoys = this.decoys.filter(d => !d.dead);

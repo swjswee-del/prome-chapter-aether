@@ -24,6 +24,13 @@
   // 2단계: 아이기스를 펼 때 탑 1기와 전선으로 이어진다. 그 탑을 접지(need: 근접 1타=1 · 저격 1발=shotPow · 확산탄 1발=1)하면 방패 해제 + stun 초 기절. 연쇄 번개의 전조 중 탑을 접지하면 이웃한 구간이 꺼진다.
   // 3단계: 반사된 번개창이 탑 몸체를 지나면 그 탑 충전 +1 (cap). 마지막 심판의 안전지대는 충전된 탑 1기당 열 한 줄(150px)씩 넓어진다.
   const TW = { hw: 22, h: 170, orbY: 148, rad: 110, cap: 3, dischargeAt: 3, need: 3, shotPow: 3, stun: 1.2, arc: .45 };
+  // ----- 발판 대응 (1단계 전용). 각 기믹의 on 을 false 로 두면 꺼지고 나머지 동작은 원래와 같다 -----
+  // PERCH: 발판 체류 감지 (두 기믹 공용). 발판 위(또는 발판을 떠난 지 air 초 안쪽의 공중)이고 지면보다 elev 위면 체류 시간이 쌓이고, 아니면 decay 배로 줄어든다. need 초 이상이면 '체류 중'.
+  const PERCH = { elev: 45, air: .9, need: 3, decay: 1.5 };
+  // PLATE 통전 발판: 체류 중에 낙뢰·부유석·고리 공격이 시작되면 가장 가까운 발판이 통전 (전조 tele → live 초, 윗면 위 h 안에 있으면 dmg). 간격 cdMin~cdMax 초 (dt 로만).
+  const PLATE = { on: true, tele: .9, live: 1.5, fade: .25, dmg: 1, h: 40, cd0: 5, cdMin: 10, cdMax: 14 };
+  // HIRING 높은 심판의 고리: 체류 중에 심판의 고리를 쓰면 지면 대신 발판 높이로 퍼진다 (전조 tele 초 + 예고 띠). 점프하거나 지면으로 내려가 피한다. 지면에 서 있으면 맞지 않는다.
+  const HIRING = { on: true, tele: .9, h: 34 };
   // 저스트 대시 반사 (3단계): 대시 중(dashT>0)에 번개창이 프로메 판정(+pad)에 닿으면 반사. 반사된 창은 속도 sp 로 보스를 향해 날아가고, 맞히면 dodged += bonus.
   const REFL = { pad: 16, sp: 1300, bonus: 2 };
 
@@ -980,6 +987,7 @@
       this.rod = null; this.rodCD = LROD.cd0; this.rodSaid = false; this.introDone = false;
       this.aegis = { on: false, dir: 1, t: 0, deploy: 0, cd: 6, turnT: 0, turnFx: 0, hitFx: 0, said: false, tw: -1 }; // tw: 전선으로 이어진 피뢰탑 번호
       this.tSaid = {}; this.mkTowers();
+      this.plate = null; this.plateCD = PLATE.cd0; this.elevT = 0; this.platAir = 0; this.hiRing = null; // 발판 대응 (1단계): 통전 발판 · 높은 고리
       this.face = -1;
       this.syncSeat();
     }
@@ -987,24 +995,55 @@
     // 레벨 없이 생성되는 경우(초상화·점검용)에도 안전하게 기본 아레나를 쓴다
     mkTowers() { const a = World.lv ? this.arena : { x0: 60, x1: 1540 }; this.towers = [a.x0 + 40, (a.x0 + a.x1) / 2, a.x1 - 40].map(x => ({ x, ch: 0, hitN: 0, fx: 0 })); this.arcs = []; this.towerWin = false; }
     resetTowers() { for (const t of this.towers) { t.ch = 0; t.hitN = 0; t.fx = 0; } this.arcs = []; this.towerWin = false; this.aegis.tw = -1; }
+    // ----- 발판 대응 (1단계): 체류 감지 · 통전 발판 · 높은 고리 -----
+    resetPlate() { this.plate = null; this.elevT = 0; this.platAir = 0; this.hiRing = null; }
+    // 발판 i 의 감전 영역: 윗면 위 h 만큼 (그 위로 높이 뛰어 넘으면 안전)
+    plateBox(i) { const s = World.oneway[i]; return s ? { x: s.x, y: s.y - PLATE.h, w: s.w, h: PLATE.h } : { x: 0, y: 0, w: 0, h: 0 }; }
+    perched() { return this.elevT >= PERCH.need && !this.phase2 && World.oneway.length > 0; }
+    nearPlat() { const p = World.player; let bi = 0, bd = 1e9; World.oneway.forEach((s, i) => { const d = Math.abs(s.x + s.w / 2 - (p ? p.cx : this.cx)); if (d < bd) { bd = d; bi = i; } }); return bi; }
+    plateReady() { return PLATE.on && !this.plate && this.plateCD <= 0 && this.perched(); }
+    startPlate() {
+      this.plate = { i: this.nearPlat(), t: 0, hit: false, tele: PLATE.tele, live: PLATE.live }; this.plateCD = rand(PLATE.cdMin, PLATE.cdMax); sfx('warn'); hum(); // 프로메에게서 가장 가까운 발판
+      this.towerSay(3, '통전 발판', '발판이 노랗게 번쩍이면 곧 통전돼요. 다른 발판이나 바닥으로 옮기거나 위로 높이 뛰세요');
+    }
+    updatePlate(dt) {
+      const p = World.player, pl = this.plate, on = this.active && !this.down && !this.phase2 && this.state !== 'transition';
+      if (on && p) { // 체류 감지 (PERCH): 발판 사이 점프는 이어지고, 지면에서 점프하는 것만으로는 쌓이지 않는다
+        if (p.onGround && p.onOneway()) this.platAir = PERCH.air; else this.platAir = Math.max(0, this.platAir - dt);
+        this.elevT = clamp(this.elevT + (this.platAir > 0 && p.feet < this.gy - PERCH.elev ? dt : -dt * PERCH.decay), 0, PERCH.need + 2);
+      }
+      if (on) this.plateCD = Math.max(0, this.plateCD - dt);
+      if (!pl) return;
+      if (!on) { this.plate = null; return; }
+      const s = World.oneway[pl.i]; if (!s) { this.plate = null; return; }
+      pl.t += dt;
+      if (pl.t < PLATE.tele) { if (Math.random() < dt * (14 + 30 * pl.t / PLATE.tele)) Particles.add({ x: s.x + rand(0, s.w), y: s.y - 2, vx: rand(-30, 30), vy: -rand(40, 120), life: .4, size: 3, color: Math.random() < .5 ? '#f4d27a' : '#fff4c8', glow: true }); }
+      else if (pl.t < PLATE.tele + PLATE.live) {
+        if (!pl.on) { pl.on = true; zap(false); World.shake(3, .12); sfx('open'); }
+        if (!pl.hit && p && overlap(this.plateBox(pl.i), p) && p.damage(PLATE.dmg, { cx: s.x + s.w / 2 })) { pl.hit = true; Particles.burst(p.cx, p.feet - 10, 8, { color: '#f4d27a', glow: true, max: 220 }); }
+        if (Math.random() < dt * 40) Particles.add({ x: s.x + rand(0, s.w), y: s.y - 2, vx: rand(-60, 60), vy: -rand(60, 200), life: .35, size: 3, color: Math.random() < .5 ? '#f4d27a' : BOLT, glow: true });
+      } else if (pl.t >= PLATE.tele + PLATE.live + PLATE.fade) this.plate = null;
+    }
     towerBox(t) { return { x: t.x - TW.hw, y: this.gy - TW.h, w: TW.hw * 2, h: TW.h }; }
     towerWired(i) { return this.aegis.on && this.aegis.tw === i && this.phase2 && !this.phase3; }
     towerSay(k, title, sub) { if (!this.tSaid[k]) { this.tSaid[k] = true; UI.toast(title, sub); } }
     // 이번 프레임에 탑이 받은 접지 타격량: 근접(스윙마다 1) · 저격 관통탄(shotPow) · 확산탄(1). 같은 스윙/탄은 한 탑을 한 번만 센다 (대시·슬로모션과 무관하게 매 프레임 판정)
+    // 게임 마스터 모듈: 5연격의 늘어난 사거리 · 추적 광선(1) · 지면 파동(shotPow)도 같은 방식으로 센다
     towerHitPower(tw) {
       const p = World.player, box = this.towerBox(tw); let pw = 0;
       if (p && p.atk && p.atk.hit) {
         const a = p.atk;
         if (a.t > a.dur * .2 && a.t < a.dur * .7 && !a.hit.has(tw)) {
-          const reach = (a.step === 3 ? 104 : 80) + (Mods.has('twin') ? 22 : 0);
+          const reach = (((a.gm ? a.fin : a.step === 3) ? 104 : 80) + (Mods.has('twin') ? 22 : 0)) * (a.gm ? REDBOLT.reach : 1);
           if (overlap({ x: p.face > 0 ? p.cx : p.cx - reach, y: p.y - 6, w: reach, h: p.h + 6 }, box)) { a.hit.add(tw); pw += 1; }
         }
       }
       if (typeof PlayerShot !== 'undefined') for (const e of World.ents) {
         const shot = e instanceof PlayerShot, pel = typeof PlayerPellet !== 'undefined' && e instanceof PlayerPellet;
-        if (e.dead || !(shot || pel) || !overlap(e, box)) continue;
+        const ray = typeof RedLaser !== 'undefined' && e instanceof RedLaser, wave = typeof RedQuake !== 'undefined' && e instanceof RedQuake && e.run;
+        if (e.dead || !(shot || pel || ray || wave) || !overlap(wave ? { x: e.front - 40, y: e.gy - e.height, w: 60, h: e.height + 4 } : e, box)) continue;
         e.twHit = e.twHit || new Set(); if (e.twHit.has(tw)) continue;
-        e.twHit.add(tw); pw += shot ? TW.shotPow : 1;
+        e.twHit.add(tw); pw += shot || wave ? TW.shotPow : 1;
       }
       return pw;
     }
@@ -1030,7 +1069,7 @@
       if (wired) { this.aegis.on = false; this.aegis.cd = rand(7, 9); this.aegis.tw = -1; this.startStun(); }
     }
     startStun() {
-      this.cast = false; this.glow = false; this.spear = undefined; this.thrust = null; this.alpha = 1; this.ghost = null; this.walk = false;
+      this.cast = false; this.glow = false; this.spear = undefined; this.thrust = null; this.alpha = 1; this.ghost = null; this.walk = false; this.stunMsg = null;
       this.setState('stun'); UI.bubble(this, '…접지라니!', 1.4); sfx('quake'); World.shake(5, .25); UI.flash('#fff2c0', .25);
     }
     // 낙뢰 표식이 탑 반경 안이면 그 탑 번호 (1단계 추적·훑기 낙뢰만 q.lure)
@@ -1054,7 +1093,7 @@
     setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
     facePlayer() { const p = World.player; if (p) this.face = p.cx > this.cx ? 1 : -1; }
     get aegisUp() { return this.aegis.on && this.aegis.deploy <= 0; }
-    hazardsIdle() { return !this.rod && !this.skyWave && !this.marks.length && !this.queue.length && !this.waves.length && !this.beam && !this.chain && !this.zs.length && !this.zq.length && !this.arcs.length; }
+    hazardsIdle() { return !this.rod && !this.skyWave && !this.marks.length && !this.queue.length && !this.waves.length && !this.beam && !this.chain && !this.zs.length && !this.zq.length && !this.arcs.length && !this.plate; }
 
     // 막혔을 때 피드백 (옥좌의 장벽)
     hurt(dmg, src, o) {
@@ -1078,7 +1117,7 @@
     die() {
       this.hp = 0; this.down = true; this.active = false;
       this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.thrust = null;
-      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.rod = null; this.aegis.on = false; this.skyWave = null; this.resetTowers();
+      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.rod = null; this.aegis.on = false; this.skyWave = null; this.resetTowers(); this.resetPlate();
       if (!this.phase2) { this.phase2 = true; this.throneOn = false; this.landGround(); }
       this.setState('down');
       this.flashT = .4; UI.flash('#ffffff', .7);
@@ -1312,7 +1351,7 @@
       for (const w of this.waves) {
         if (w.delay > 0) { w.delay -= dt; continue; }
         w.x += w.dir * w.sp * dt; w.t += dt;
-        if (!w.hit && p && overlap({ x: w.x - 14, y: gy - 34, w: 28, h: 34 }, p)) { if (p.damage(2, { cx: w.x - w.dir * 10 })) w.hit = true; }
+        if (!w.hit && p && overlap({ x: w.x - 14, y: (w.y ?? gy) - HIRING.h, w: 28, h: HIRING.h }, p)) { if (p.damage(2, { cx: w.x - w.dir * 10 })) w.hit = true; }
       }
       this.waves = this.waves.filter(w => w.x > this.arena.x0 - 40 && w.x < this.arena.x1 + 40);
       // 푸른 부유석 빔
@@ -1416,24 +1455,30 @@
       const pk = this.rodReady() ? 'rod' : this.pick([['bolts', 4], ['ring', 2.5], ['beam', 2.5], ['stones', 2.2]]);
       if (pk === 'rod') { this.history.push('rod'); if (this.history.length > 4) this.history.shift(); }
       this.cur = pk; this.setState('p1cast'); this.cast = true;
+      this.hiRing = null; // 발판 대응: 고리는 높은 고리로, 낙뢰·부유석은 통전 발판을 곁들인다 (둘을 한 번에 겹치지 않고, 빔·피뢰침과도 겹치지 않는다)
+      if (pk === 'ring' && HIRING.on && this.perched()) this.hiRing = World.oneway[this.nearPlat()].y;
+      else if (pk !== 'rod' && pk !== 'beam' && this.plateReady()) this.startPlate();
       if (pk === 'rod') this.startRod();
       else if (pk === 'bolts') this.queueBolts(false);
       else if (pk === 'stones') this.startStones();
-      else if (pk === 'ring') { hum(); this.ringPending = .7; }
+      else if (pk === 'ring') {
+        hum(); this.ringPending = this.hiRing == null ? .7 : HIRING.tele;
+        if (this.hiRing != null) { sfx('warn'); this.towerSay(4, '높은 심판의 고리', '발판에 오래 머물면 고리가 발판 높이로 퍼져요. 뛰어넘거나 바닥으로 내려가세요 (↓+점프)'); }
+      }
       else if (pk === 'beam') {
         const p = World.player, a = this.arena, mid = (a.x0 + a.x1) / 2, left = p && p.cx < mid;
         this.beam = { t: 0, tele: .95, dur: 1.4, x0: mid, x1: left ? a.x0 + 30 : a.x1 - 30, tx: mid }; hum();
       }
     }
     startTransition() {
-      this.rod = null; this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.resetTowers();
+      this.rod = null; this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.resetTowers(); this.resetPlate();
       this.cast = false; this.setState('transition'); this.invul = true;
       sfx('quake'); World.shake(8, .7);
     }
 
     // ----- 3단계: 푸른 초월 형태 -----
     startAwaken() {
-      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.rod = null; this.aegis.on = false; this.skyWave = null; this.resetTowers();
+      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.rod = null; this.aegis.on = false; this.skyWave = null; this.resetTowers(); this.resetPlate();
       this.cast = false; this.glow = false; this.spear = undefined; this.alpha = 1; this.ghost = null; this.awSaid = false; this.decorT = 0;
       this.setState('awaken'); this.invul = true; sfx('quake'); World.shake(6, 1);
     }
@@ -1530,7 +1575,7 @@
       this.invul = !this.active || this.down || this.state === 'transition' || this.state === 'awaken' || this.alpha < .3 ||
         (!this.phase2 && !(this.state === 'window' || (this.state === 'descend' && this.st > .4))) ||
         (this.phase3 && this.state !== 'spent'); // 3단계: 날아다니는 동안은 무적, 에너지가 고갈되어 바닥에 떨어졌을 때만 타격 가능
-      this.updateHazards(dt); this.updateRod(dt); this.updateAegis(dt); this.updateTowers(dt);
+      this.updateHazards(dt); this.updateRod(dt); this.updateAegis(dt); this.updateTowers(dt); this.updatePlate(dt);
       if (!this.phase3 && this.active && !this.down && this.state !== 'transition' && this.state !== 'awaken') this.rodCD = Math.max(0, this.rodCD - dt); // dt 로만 (슬로모션 대응)
       if (this.phase2 && !this.phase3 && this.active && !this.down && this.state !== 'transition' && this.state !== 'awaken') this.skyCD = Math.max(0, this.skyCD - dt); // dt 로만 (슬로모션 대응)
       if (this.active && !this.introDone) { this.introDone = true; this.shock = { t: 0 }; zap(true); World.shake(5, .3); UI.flash('#ffffff', .3); } // 왕좌 의식: 등장 연출
@@ -1545,7 +1590,8 @@
         if (this.ringPending <= 0) {
           this.ringPending = null; zap(true); World.shake(5, .2);
           const ox = this.phase2 ? this.cx : this.homeX;
-          this.waves.push({ x: ox, dir: 1, sp: 420, t: 0, delay: 0 }, { x: ox, dir: -1, sp: 420, t: 0, delay: 0 });
+          const wy = this.phase2 || this.hiRing == null ? undefined : this.hiRing; this.hiRing = null; // y 가 없으면 지면
+          this.waves.push({ x: ox, dir: 1, sp: 420, t: 0, delay: 0, y: wy }, { x: ox, dir: -1, sp: 420, t: 0, delay: 0, y: wy });
           if (this.ring2) { this.waves.push({ x: ox, dir: 1, sp: 420, t: 0, delay: .55 }, { x: ox, dir: -1, sp: 420, t: 0, delay: .55 }); this.ring2 = false; }
         }
       }
@@ -1562,7 +1608,7 @@
         case 'awaken': this.updateAwaken(dt); break;
         case 'down': this.cast = false; this.spear = undefined; break;
         // --- 1페이즈 ---
-        case 'p1wait': if (this.st > .85) this.startP1Attack(); break;
+        case 'p1wait': if (this.st > .85 && !(this.zgTry && this.zgTry())) this.startP1Attack(); break;
         case 'p1cast':
           if (this.st > .6) this.cast = false;
           if (this.st > .8 && this.hazardsIdle() && this.ringPending == null) {
@@ -1600,7 +1646,7 @@
           const d = p ? p.cx - this.cx : 0;
           this.walk = Math.abs(d) > 300;
           if (this.walk) this.x = clamp(this.x + sign(d) * 55 * dt, a.x0, a.x1 - this.w);
-          if (this.st >= this.gapDur) { this.walk = false; this.startP2Attack(); }
+          if (this.st >= this.gapDur) { this.walk = false; if (!(this.zgTry && this.zgTry())) this.startP2Attack(); }
           break;
         }
         case 'cast2':
@@ -1666,6 +1712,7 @@
           this.fy += Math.sin(this.t * 3) * 14 * dt; this.syncFly();
           this.fireT -= dt;
           if (!this.finaleDone && this.hp <= this.maxHp * .12 && !this.zb.length && this.holdT <= 0) { this.startFinale(); break; }
+          if (this.fireT <= 0 && this.holdT <= 0 && this.zgTry && this.zgTry()) break;
           if (this.fireT <= 0 && this.holdT <= 0 && this.dodged + this.pendingVolleys() < this.need) { this.castZ(); this.fireT = rand(.8, 1.25); }
           // 에너지가 모두 떨어지거나, 오래 날아다녀 지치면(약 28초) 바닥으로 떨어진다
           this.flyT = (this.flyT || 0) + dt;
@@ -1800,6 +1847,7 @@
     drawCup(c) {
       const gy = this.gy, t = this.t, lv = World.lv; boilT(t);
       this.drawTowersBack(c, gy, t, true); boilT(t);
+      this.drawPlate(c, t, true); boilT(t); this.drawHiRing(c, t, true); boilT(t);
       const rd = this.rod;
       if (rd) {
         const an = this.rodAnchor(), nd = this.rodNode(rd);
@@ -1845,8 +1893,9 @@
       // 심판의 고리: 앞으로 달려가는 번개 쐐기
       for (const w of this.waves) {
         if (w.delay > 0) continue;
-        ink(c, kk => { kk.moveTo(w.x - w.dir * 60, gy); kk.lineTo(w.x, gy - 34); kk.lineTo(w.x + w.dir * 4, gy); kk.closePath(); }, [Math.min(w.x, w.x - w.dir * 60), gy - 34, Math.max(w.x, w.x + w.dir * 4), gy], '#9fd0ff', 2.6, true);
-        cupBolt(c, w.x, gy - 34, w.x + w.dir * 4, gy, 3, BOLT, 5, 8);
+        const wy = w.y ?? gy;
+        ink(c, kk => { kk.moveTo(w.x - w.dir * 60, wy); kk.lineTo(w.x, wy - 34); kk.lineTo(w.x + w.dir * 4, wy); kk.closePath(); }, [Math.min(w.x, w.x - w.dir * 60), wy - 34, Math.max(w.x, w.x + w.dir * 4), wy], '#9fd0ff', 2.6, true);
+        cupBolt(c, w.x, wy - 34, w.x + w.dir * 4, wy, 3, BOLT, 5, 8);
       }
       // 부유석 빔
       const b = this.beam;
@@ -1930,7 +1979,7 @@
       }
       boilT(t, 900);
       // 에너지 게이지 / 고갈 표시
-      if (this.phase3 && !this.down && (this.state === 'fly' || this.state === 'finale' || this.state === 'rise')) {
+      if (this.phase3 && !this.down && (this.state === 'fly' || this.state === 'finale' || this.state === 'rise' || this.state === 'zg')) {
         const rem = this.need - this.dodged;
         for (let i = 0; i < this.need; i++) { const px = this.cx + (i - (this.need - 1) / 2) * 15, py = this.y - 44; ink(c, kk => { kk.moveTo(px, py - 7); kk.lineTo(px + 5, py); kk.lineTo(px, py + 7); kk.lineTo(px - 5, py); kk.closePath(); }, [px - 5, py - 7, px + 5, py + 7], i < rem ? BOLT : '#8a97b4', 2, false); }
       }
@@ -1967,8 +2016,9 @@
         drawFiltered(c, 'none', gx - 240, gy - 280, 480, 340, g => { cupArgean(g, gx, gy, gf, { t, spear: 0 }); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(110,185,255,.85)'; g.fillRect(gx - 240, gy - 280, 480, 340); });
         c.restore();
       }
-      // 옥좌 + 본체
-      if (!this.phase2 || (this.state === 'transition' && this.throneOn)) {
+      // 옥좌 + 본체 (zHide: 변신·분신 기믹 중에는 본체를 숨긴다)
+      if (this.zHide) { if (!this.phase2) (ARG_CUP ? cupThrone : drawThrone)(c, this.homeX, this.throneY, t); }
+      else if (!this.phase2 || (this.state === 'transition' && this.throneOn)) {
         const shake = this.state === 'transition' ? (hr(BF * 3.7) - .5) * 6 : 0;
         cupThrone(c, this.homeX + shake, this.throneY, t);
         drawArgean(c, this.homeX + shake, this.throneY, this.face, { t, sit: true, cast: this.cast, flash: this.flashT > 0 });
@@ -1991,7 +2041,7 @@
           }
           const aw = this.state === 'awaken', kn = this.state === 'spent' || this.state === 'fall' || this.state === 'stun', hov = aw ? Math.sin(Math.min(1, (this.awakenK || 0)) * Math.PI * .5) * 26 : 0;
           drawArgean(c, this.cx, this.feet - hov, this.face, { t, spear: this.spear, glow: this.glow, cast: this.cast, alpha: this.alpha, walk: this.walk, flash: this.flashT > 0, form: kn ? this.form * .3 : this.form, awaken: aw ? (this.awakenK || 0) : undefined,
-            fly: this.state === 'fly' || this.state === 'finale' || this.state === 'rise', kneel: kn, wings: kn ? 0 : (aw ? (this.awakenK || 0) : (this.phase3 ? 1 : 0)) });
+            fly: this.state === 'fly' || this.state === 'finale' || this.state === 'rise' || (this.state === 'zg' && this.phase3), kneel: kn, wings: kn ? 0 : (aw ? (this.awakenK || 0) : (this.phase3 ? 1 : 0)) });
         }
         if (this.aegis.on && !this.down) {
           const ae = this.aegis, k = clamp(1 - ae.deploy / .5, 0, 1);
@@ -2010,6 +2060,43 @@
         const st = { ch: tw.ch, wired: this.towerWired(i), cut: !!(this.chain && !this.chain.on), fx: tw.fx, zone: !this.phase2 };
         if (cup) cupTower(c, tw.x, gy, t, st); else drawTower(c, tw.x, gy, t, st);
       });
+    }
+    // 통전 발판: 전조(황동 스파크 · 노란 점멸 · 점선 영역 · 통전! 표시) → 통전(윗면을 따라 튀는 번개). Cuphead 풍은 먹선을 한 겹 더 깐다 (ctx.filter · shadowBlur 없음)
+    drawPlate(c, t, cup) {
+      const pl = this.plate; if (!pl || this.down) return;
+      const s = World.oneway[pl.i]; if (!s) return;
+      const b = this.plateBox(pl.i), live = pl.t >= PLATE.tele, k = clamp(pl.t / PLATE.tele, 0, 1), fade = live ? 1 - clamp((pl.t - PLATE.tele - PLATE.live) / PLATE.fade, 0, 1) : 1;
+      const bf = Math.floor(t * 12), ink = cup ? INK : OL, blink = Math.floor(t * (10 + 14 * k)) % 2;
+      c.save(); c.globalAlpha = fade; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.fillStyle = live ? 'rgba(255,184,20,.5)' : `rgba(255,184,20,${.22 + .3 * k})`; c.fillRect(b.x, b.y, b.w, b.h);
+      c.strokeStyle = ink; c.lineWidth = cup ? 6 : 4; c.beginPath(); c.moveTo(s.x, s.y - 1); c.lineTo(s.x + s.w, s.y - 1); c.stroke();
+      c.strokeStyle = live || blink ? '#fff4c8' : '#f4d27a'; c.lineWidth = cup ? 3 : 2.4; c.stroke();
+      if (!live) {
+        c.setLineDash([9, 7]); c.lineWidth = cup ? 5 : 3.4; c.strokeStyle = ink; c.strokeRect(b.x, b.y, b.w, b.h);
+        c.lineWidth = 2; c.strokeStyle = blink ? '#fff4c8' : '#f4d27a'; c.strokeRect(b.x, b.y, b.w, b.h); c.setLineDash([]);
+        textOut(c, '통전!', s.x + s.w / 2, s.y - 84, blink ? '#fff4c8' : '#ffd24a', 18);
+      } else {
+        const bolt = cup ? cupBolt : drawBolt, n = 3;
+        for (let i = 0; i < n; i++) { const x1 = s.x + (i / n) * s.w + hr(bf * 1.3 + i) * 10, x2 = s.x + ((i + 1) / n) * s.w; bolt(c, x1, s.y - 2, x2, s.y - 2 - 6 * hr(bf + i * 3.1), 3.5, i % 2 ? BOLT : '#f4d27a', 6, 7); }
+        for (let i = 0; i < 4; i++) { const x = s.x + 14 + hr(bf * .7 + i * 5.3) * (s.w - 28); bolt(c, x, s.y - 2, x + (hr(bf + i) - .5) * 14, s.y - 14 - hr(bf * 1.9 + i) * 22, 3, '#fff4c8', 4, 5); }
+      }
+      c.restore();
+    }
+    // 높은 심판의 고리 예고: 발판 높이를 가로지르는 띠 + 점선 + 바깥쪽 화살표 + 안내 글자
+    drawHiRing(c, t, cup) {
+      const y = this.hiRing; if (y == null || this.ringPending == null || this.phase2 || this.down) return;
+      const a = this.arena, k = clamp(1 - this.ringPending / HIRING.tele, 0, 1), top = y - HIRING.h, ink = cup ? INK : OL, col = Math.floor(t * (10 + 14 * k)) % 2 ? '#ffffff' : '#7fd0ff';
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+      c.fillStyle = `rgba(40,110,255,${.2 + .25 * k})`; c.fillRect(a.x0, top, a.x1 - a.x0, HIRING.h);
+      c.setLineDash([14, 10]);
+      for (const ly of [top, y]) { c.beginPath(); c.moveTo(a.x0, ly); c.lineTo(a.x1, ly); c.strokeStyle = ink; c.lineWidth = cup ? 5.5 : 4; c.stroke(); c.strokeStyle = col; c.lineWidth = 2.2; c.stroke(); }
+      c.setLineDash([]);
+      for (const d of [1, -1]) for (let i = 0; i < 3; i++) {
+        const x = this.homeX + d * (34 + i * 150 + k * 40), my = y - HIRING.h / 2;
+        c.beginPath(); c.moveTo(x - d * 8, my - 11); c.lineTo(x + d * 6, my); c.lineTo(x - d * 8, my + 11); c.strokeStyle = ink; c.lineWidth = cup ? 7 : 5; c.stroke(); c.strokeStyle = col; c.lineWidth = 3; c.stroke();
+      }
+      textOut(c, '고리! 뛰거나 내려가기', this.homeX, y - 90, col, 18);
+      c.restore();
     }
     // 낙뢰 유도 표식: 탑으로 휘어 들어가는 선 (피해 없음)
     drawLureMark(c, m, gy, t, cup) {
@@ -2043,7 +2130,7 @@
       });
       for (const a of this.arcs) { c.save(); c.globalAlpha = 1 - a.t / TW.arc; (cup ? cupBolt : drawBolt)(c, a.x1, a.y1, a.x2, a.y2, 4, BOLT, 10, 16); c.restore(); }
       if (this.state === 'stun' && !this.down) {
-        textOut(c, '접지! 지금이야!', this.cx, this.y - 26, Math.floor(t * 9) % 2 ? '#ffe08a' : '#fff4c8', 15);
+        textOut(c, this.stunMsg || '접지! 지금이야!', this.cx, this.y - 26, Math.floor(t * 9) % 2 ? '#ffe08a' : '#fff4c8', 15);
         for (let i = 0; i < 3; i++) { const an = t * 5 + i * 2.094; if (cup) spark(c, this.cx + Math.cos(an) * 22, this.y - 8 + Math.sin(an) * 6, 4.5, '#ffe08a', 4); else { c.fillStyle = '#ffe08a'; c.beginPath(); c.arc(this.cx + Math.cos(an) * 22, this.y - 8 + Math.sin(an) * 6, 3, 0, 6.3); c.fill(); } }
       }
       // 번개창이 곧 닿을 때: 프로메 곁 신호 (거리 기준이라 슬로모션에서도 같다)
@@ -2058,6 +2145,7 @@
       if (ARG_CUP) return this.drawCup(c);
       const gy = this.gy, t = this.t, lv = World.lv;
       this.drawTowersBack(c, gy, t, false);
+      this.drawPlate(c, t, false); this.drawHiRing(c, t, false);
       // 피뢰침 + 전기줄 + 불꽃 노드
       const rd = this.rod;
       if (rd) {
@@ -2102,9 +2190,9 @@
         c.save(); c.globalCompositeOperation = 'lighter';
         const g = c.createLinearGradient(w.x - w.dir * 60, 0, w.x, 0);
         g.addColorStop(0, 'rgba(90,168,255,0)'); g.addColorStop(1, 'rgba(191,227,255,.85)');
-        c.fillStyle = g; c.fillRect(Math.min(w.x, w.x - w.dir * 60), gy - 34, 60, 34);
+        const wy = w.y ?? gy; c.fillStyle = g; c.fillRect(Math.min(w.x, w.x - w.dir * 60), wy - 34, 60, 34);
         c.restore();
-        drawBolt(c, w.x, gy - 34, w.x + w.dir * 4, gy, 3, BOLT, 5, 8);
+        drawBolt(c, w.x, wy - 34, w.x + w.dir * 4, wy, 3, BOLT, 5, 8);
       }
       // 부유석 빔
       const b = this.beam;
@@ -2197,7 +2285,7 @@
         if (e.burst > 0) drawZapBurst(c, e, e.burst / EZAP.flash);
       }
       // 에너지 게이지 (비행 중) / 고갈 표시
-      if (this.phase3 && !this.down && (this.state === 'fly' || this.state === 'finale' || this.state === 'rise')) {
+      if (this.phase3 && !this.down && (this.state === 'fly' || this.state === 'finale' || this.state === 'rise' || this.state === 'zg')) {
         const rem = this.need - this.dodged;
         c.save(); for (let i = 0; i < this.need; i++) { const px = this.cx + (i - (this.need - 1) / 2) * 15, py = this.y - 44, lit = i < rem; c.fillStyle = lit ? BOLT : 'rgba(120,150,190,.35)'; c.shadowColor = BOLT_C; c.shadowBlur = lit ? 10 : 0; c.beginPath(); c.moveTo(px, py - 7); c.lineTo(px + 5, py); c.lineTo(px, py + 7); c.lineTo(px - 5, py); c.closePath(); c.fill(); c.shadowBlur = 0; c.strokeStyle = OL; c.lineWidth = 1.2; c.stroke(); } c.restore();
       }
@@ -2237,8 +2325,9 @@
         drawFiltered(c, 'brightness(1.6) hue-rotate(180deg)', gx - 240, gy - 280, 480, 340, g => drawArgean(g, gx, gy, gf, { t, spear: 0 }));
         c.restore();
       }
-      // 옥좌 + 본체
-      if (!this.phase2 || (this.state === 'transition' && this.throneOn)) {
+      // 옥좌 + 본체 (zHide: 변신·분신 기믹 중에는 본체를 숨긴다)
+      if (this.zHide) { if (!this.phase2) (ARG_CUP ? cupThrone : drawThrone)(c, this.homeX, this.throneY, t); }
+      else if (!this.phase2 || (this.state === 'transition' && this.throneOn)) {
         const shake = this.state === 'transition' ? rand(-3, 3) : 0;
         drawThrone(c, this.homeX + shake, this.throneY, t);
         drawArgean(c, this.homeX + shake, this.throneY, this.face, { t, sit: true, cast: this.cast, flash: this.flashT > 0 });
@@ -2262,7 +2351,7 @@
           }
           const aw = this.state === 'awaken', kn = this.state === 'spent' || this.state === 'fall' || this.state === 'stun', hov = aw ? Math.sin(Math.min(1, (this.awakenK || 0)) * Math.PI * .5) * 26 : 0;
           drawArgean(c, this.cx, this.feet - hov, this.face, { t, spear: this.spear, glow: this.glow, cast: this.cast, alpha: this.alpha, walk: this.walk, flash: this.flashT > 0, form: kn ? this.form * .3 : this.form, awaken: aw ? (this.awakenK || 0) : undefined,
-            fly: this.state === 'fly' || this.state === 'finale' || this.state === 'rise', kneel: kn, wings: kn ? 0 : (aw ? (this.awakenK || 0) : (this.phase3 ? 1 : 0)) });
+            fly: this.state === 'fly' || this.state === 'finale' || this.state === 'rise' || (this.state === 'zg' && this.phase3), kneel: kn, wings: kn ? 0 : (aw ? (this.awakenK || 0) : (this.phase3 ? 1 : 0)) });
         }
         if (this.aegis.on && !this.down) {
           const ae = this.aegis, k = clamp(1 - ae.deploy / .5, 0, 1);
@@ -2401,9 +2490,10 @@
 
   BOSSES.argean = {
     id: 'argean', order: 5, name: '아르제안', title: '데미우르고스 아르제안', ref: '제우스', place: '제니스 정상',
-    desc: '아에테르의 최고 권력자. 다섯 부유석의 심판·하늘에서 떨어지는 피뢰침과 전기줄·아이기스 방패로 싸우고, 2단계 지상에서는 낮게 깔리는 뇌운의 장벽(↓ 엎드려 피하기)을 쓴다. 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 푸른 번개창을 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 주기적으로 둥글게 번개를 방출한다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능. 아레나의 피뢰탑 3기가 기믹: 1단계 낙뢰를 탑 곁에서 맞혀 3번 충전하면 왕좌에 방전해 하강창이 앞당겨지고, 2단계 아이기스와 이어진 탑을 접지(A 3타·S 1발)하면 방패가 풀리며 1.2초 기절하고 연쇄 번개 전조 중 탑을 접지하면 그 구간이 꺼지며, 3단계 번개창은 닿는 순간 대시로 반사해 보스에게 맞히면 에너지가 2 줄고 마지막 심판의 안전지대는 충전된 탑 수만큼 넓어진다.',
+    desc: '아에테르의 최고 권력자. 다섯 부유석의 심판·하늘에서 떨어지는 피뢰침과 전기줄·아이기스 방패로 싸우고, 2단계 지상에서는 낮게 깔리는 뇌운의 장벽(↓ 엎드려 피하기)을 쓴다. 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 푸른 번개창을 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 주기적으로 둥글게 번개를 방출한다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능. 1단계에서 공중 발판에 오래 머물면 가까운 발판이 통전되고(노란 점멸 뒤 감전) 심판의 고리가 발판 높이로 퍼지니 지면과 발판을 번갈아 쓴다. 아레나의 피뢰탑 3기가 기믹: 1단계 낙뢰를 탑 곁에서 맞혀 3번 충전하면 왕좌에 방전해 하강창이 앞당겨지고, 2단계 아이기스와 이어진 탑을 접지(A 3타·S 1발)하면 방패가 풀리며 1.2초 기절하고 연쇄 번개 전조 중 탑을 접지하면 그 구간이 꺼지며, 3단계 번개창은 닿는 순간 대시로 반사해 보스에게 맞히면 에너지가 2 줄고 마지막 심판의 안전지대는 충전된 탑 수만큼 넓어진다.',
     stars: 5, theme: 'summit', music: 'boss', spawnX: 800, color: '#7fb8ff',
     cls: () => Argean,
+    api: { cup: ARG_CUP, INK, ink, inkC, spark, boilT, drawBolt, textOut, zap, hum, zHit, drawArgean, TW, EZAP },
     portrait: (c, x, y, s = 1) => {
       c.save(); c.translate(x, y); c.scale(s, s);
       c.save(); c.translate(31, -78); c.scale(.36, .36); drawEagle(c, { x: 0, y: 0, a: 1, face: -1, flap: G.t * 3, state: 'orbit' }, G.t); c.restore();

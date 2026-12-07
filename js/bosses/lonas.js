@@ -2,7 +2,7 @@
 // ===== 보스: 데미우르고스 로나스 (레퍼런스: 아폴로 / 아르테미스) =====
 // 페이즈 1 (태양): 태양 마차를 타고 하늘에서 활 공격 — 기본 화살 / 빛의 화살 / 태양 장판 / 급강하
 // 페이즈 2 (달빛): 마차에서 내려 지상전 — 달빛 화살(원뿔 5발) / 백스텝 / 달빛 사슴 돌진
-// 분노 게이지: 피격마다 1칸(1페이즈 5칸 → 마차 3연속 돌진 / 2페이즈 3칸 → 초승달 1개, 3개가 모이면 태양이 되어 1페이즈 75%로 회귀)
+// 분노 게이지: 피격마다 1칸(1페이즈 5칸 → 마차 3연속 돌진(대각선 급강하 2 + 가로 1) / 2페이즈 3칸 → 초승달 1개, 3개가 모여 원을 이룬 뒤 태양이 되어 1페이즈 75%로 회귀)
 (function () {
   // ---------- 색 유틸 ----------
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -12,9 +12,28 @@
   // ---------- 분노 게이지 · 분노 돌진 · 초승달 상수 ----------
   // 분노 돌진 판정 상자 = 마차 몸체 + 백조(앞쪽). 낮음: 바닥에 붙어 달림(점프 · 대시로 피함) / 높음: 바닥에서 gap 만큼 위(엎드리기 · 대시로 피함, 서 있으면 맞음)
   const RG = { cells1: 5, cells2: 3, decay: 15, n: 3, tele: .7, lock: .45, back: 90, speed: 660, gap: .9, stun: 2.4, dmg: 2,
-    boxX0: -44, boxW: 156, boxTop: -30, boxH: 64, lowFy: -34, highGap: 38 };   // lowFy: 낮음 돌진 fy = 지면 + lowFy (바퀴가 땅에 닿음) / 높음: 상자 아랫변이 지면 - highGap(엎드린 키 34 보다 4px 높음)
+    boxX0: -44, boxW: 156, boxTop: -30, boxH: 64, lowFy: -34, highGap: 38,   // lowFy: 낮음 돌진 fy = 지면 + lowFy (바퀴가 땅에 닿음) / 높음: 상자 아랫변이 지면 - highGap(엎드린 키 34 보다 4px 높음)
+    // 대각선 급강하: 3번 중 diveN 번(나머지는 가로 낮음/높음). 예고 diveTele 초(마지막 diveLock 초는 착탄점 고정) → diveSpeed px/s 로 직선 낙하 → diveLand 초 박힘 + 충격파
+    diveN: 2, diveTele: .8, diveLock: .25, diveSpeed: 820, diveLand: .5, diveTop: 95, diveAng0: 35 * Math.PI / 180, diveAng1: 55 * Math.PI / 180, diveRoom: 130, diveMargin: 110, sinkLand: 50, sinkStun: 34,
+    shockR: 90, shockT: .3, shockH: 36, shockDmg: 1 };
   // 초승달: 2페이즈 게이지가 3/3 이 될 때마다 1개. lap 초마다 한 바퀴 돌고, 돌 때마다 프로메를 향해 화살 1발(발사 tele 초 전부터 빛 전조)
-  const MN = { max: 3, lap: 6.2, lapStep: .07, tele: .55, arrow: 520, rise: .9, merge: 1.6, sun: 1.4, remount: 1.2 };
+  // lap: 초승달이 시계방향으로 한 바퀴 도는 시간(일정한 각속도, lapStep 은 뒤 초승달의 속도 차 비율 · 0 = 모두 같음) / spacing: 화살 사이 최소 간격(두 초승달이 같은 순간 쏘면 뒤쪽이 이만큼 기다린다) / gather: 3개가 상단 중앙으로 모이는 시간 / ring: 120° 간격 원(반지름 ringR)을 이뤄 시계방향으로 spin 라디안 돌며 빛이 모이는 시간
+  const MN = { max: 3, lap: 9, lapStep: 0, spacing: 1.2, tele: .55, arrow: 520, rise: 1.8, gather: 1.2, ring: .9, ringR: 45, spin: 1.3, sun: 1.4, remount: 1.2 }; MN.merge = MN.gather + MN.ring;
+  // ---------- 급강하 기하: 마차 원점 O 가 (sx,sy) → 착탄 원점으로 직선 이동. 판정 상자(마차 몸체+백조)의 앞-아래 모서리(tip)가 지면 base 에 닿는 순간이 착탄, tip 이 tx 에 떨어진다 ----------
+  const dvOff = (a, d) => { const fx = RG.boxX0 + RG.boxW, fy = RG.boxTop + RG.boxH; return { x: d * (fx * Math.cos(a) - fy * Math.sin(a)), y: fx * Math.sin(a) + fy * Math.cos(a) }; };
+  const dvLoc = (o, a, d, lx, ly) => ({ x: o.x + d * (lx * Math.cos(a) - ly * Math.sin(a)), y: o.y + lx * Math.sin(a) + ly * Math.cos(a) }); // 마차 로컬 좌표 → 월드 (진행 방향 d, 기울기 a)
+  function diveGeo(v) { // v = { d, sx, sy, tx, base }
+    let a = Math.atan2(v.base - v.sy, Math.max(1, Math.abs(v.tx - v.sx))), o = dvOff(a, v.d);
+    for (let i = 0; i < 4; i++) { a = Math.atan2(v.base - o.y - v.sy, Math.max(1, Math.abs(v.tx - o.x - v.sx))); o = dvOff(a, v.d); }
+    const ex = v.tx - o.x, ey = v.base - o.y, len = Math.hypot(ex - v.sx, ey - v.sy) || 1;
+    return { a, ex, ey, len, ux: (ex - v.sx) / len, uy: (ey - v.sy) / len, off: o };
+  }
+  const diveH = (a, base, sy) => (base - sy - (RG.boxX0 + RG.boxW) * Math.sin(a) - (RG.boxTop + RG.boxH) * Math.cos(a)) / Math.tan(a) + (RG.boxX0 + RG.boxW) * Math.cos(a) - (RG.boxTop + RG.boxH) * Math.sin(a); // 착탄 tip 과 출발 원점의 수평 거리(각도 a 일 때)
+  function obbHitRect(cx, cy, ux, uy, hw, hh, r) { // 중심(cx,cy) · 진행축 u · 반폭 hw · 반높이 hh 인 회전 상자 vs 축정렬 상자 r (SAT)
+    const vx = -uy, vy = ux, hx = r.w / 2, hy = r.h / 2, dx = r.x + hx - cx, dy = r.y + hy - cy;
+    return !(Math.abs(dx) > hx + Math.abs(ux) * hw + Math.abs(vx) * hh || Math.abs(dy) > hy + Math.abs(uy) * hw + Math.abs(vy) * hh ||
+      Math.abs(dx * ux + dy * uy) > hw + hx * Math.abs(ux) + hy * Math.abs(uy) || Math.abs(dx * vx + dy * vy) > hh + hx * Math.abs(vx) + hy * Math.abs(vy));
+  }
 
   // ---------- 로나스 그리기 (발밑 기준) ----------
   function drawLonas(c, x, y, face, st = {}) {
@@ -527,6 +546,61 @@
     c.restore();
   }
 
+  // ---------- 급강하 예고: 판정 영역(출발·착탄 상자의 볼록 껍질) + 마차 앞-아래 모서리가 지나는 굵은 대각선 + 지면 착탄 표식. 면과 선만 ----------
+  function hull8(pts) { // 단조 체인 볼록 껍질
+    const P = pts.slice().sort((a, b) => a.x - b.x || a.y - b.y), cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x), lo = [], up = [];
+    for (const q of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (let i = P.length - 1; i >= 0; i--) { const q = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+  function drawDiveTele(c, v, g, k, locked, t, pl) {
+    const O0 = { x: v.sx, y: v.sy }, O1 = { x: g.ex, y: g.ey }, pulse = .5 + .5 * Math.sin(t * 14), pts = [];
+    for (const O of [O0, O1]) for (const lx of [RG.boxX0, RG.boxX0 + RG.boxW]) for (const ly of [RG.boxTop, RG.boxTop + RG.boxH]) pts.push(dvLoc(O, g.a, v.d, lx, ly));
+    const hl = hull8(pts), tipS = { x: v.sx + g.off.x, y: v.sy + g.off.y }, T = { x: v.tx, y: v.base };
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath(); hl.forEach((q, i) => i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.closePath();
+    c.fillStyle = `rgba(255,60,40,${.08 + .12 * k})`; c.fill();
+    c.setLineDash(locked ? [] : [14, 10]); c.strokeStyle = 'rgba(91,26,5,.8)'; c.lineWidth = locked ? 5 : 4; c.stroke();
+    c.strokeStyle = locked ? 'rgba(255,230,160,.9)' : `rgba(255,${180 + 50 * pulse},70,.9)`; c.lineWidth = locked ? 2 : 1.5; c.stroke();
+    // 굵은 예고선: 마차 앞-아래 모서리가 지나가는 길
+    c.beginPath(); c.moveTo(tipS.x, tipS.y); c.lineTo(T.x, T.y);
+    c.strokeStyle = 'rgba(91,26,5,.95)'; c.lineWidth = locked ? 11 : 9; c.stroke();
+    c.strokeStyle = locked ? '#fff2c0' : `rgba(255,${200 + 40 * pulse},70,1)`; c.lineWidth = locked ? 5 : 3.5; c.stroke();
+    c.setLineDash([]);
+    // 지면 착탄 표식: 충격파 반경 타원 + X (고정되면 실선·밝게)
+    const R = RG.shockR, rr = locked ? 1 : .85 + .1 * pulse;
+    c.fillStyle = `rgba(255,70,40,${locked ? .28 : .16})`; ell(c, T.x, T.y, R * rr, R * .16 * rr); c.fill();
+    for (const [w, col] of [[locked ? 6 : 4.5, 'rgba(91,26,5,.9)'], [locked ? 2.6 : 1.8, locked ? '#fff2c0' : '#ffb347']]) {
+      c.strokeStyle = col; c.lineWidth = w; ell(c, T.x, T.y, R * rr, R * .16 * rr); c.stroke();
+      c.beginPath(); c.moveTo(T.x - 16, T.y - 8); c.lineTo(T.x + 16, T.y + 8); c.moveTo(T.x + 16, T.y - 8); c.lineTo(T.x - 16, T.y + 8); c.stroke();
+    }
+    if (pl && k < 1) {
+      const ty = T.y - 108 - (Math.sin(t * 10) > 0 ? 2 : 0);
+      c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(10,25,20,.85)';
+      c.strokeText('옆으로 피해!', T.x, ty); c.fillStyle = '#c8ffd9'; c.fillText('옆으로 피해!', T.x, ty);
+    }
+    c.restore();
+  }
+  // 급강하 불꽃 꼬리: 진행 반대 방향으로 길게 끌리는 폴리라인 (블러 없음). (x,y) = 마차 뒤쪽 중심, u = 진행 방향
+  function drawDiveTail(c, x, y, ux, uy, t, k) {
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (let i = 0; i < 6; i++) {
+      const off = (i - 2.5) * 10, len = (150 + hr(i + 3) * 150) * k, px = -uy, py = ux, w = Math.sin(t * 22 + i * 1.7) * 5, sx = x + px * off, sy = y + py * off;
+      const q = [[0, 0], [.35, w], [.7, -w * .8], [1, 0]].map(([f, o]) => [sx - ux * len * f + px * o, sy - uy * len * f + py * o]);
+      for (const [lw, col] of [[8, 'rgba(91,26,5,.7)'], [5, '#ff8a1f'], [2, '#ffe08a']]) {
+        c.strokeStyle = col; c.lineWidth = lw * (1 - i * .04); c.beginPath(); c.moveTo(q[0][0], q[0][1]); for (let j = 1; j < 4; j++) c.lineTo(q[j][0], q[j][1]); c.stroke();
+      }
+    }
+    c.restore();
+  }
+  // 착탄 충격파: 지면을 따라 퍼지는 납작한 고리
+  function drawDiveShock(c, s) {
+    const k = clamp(s.t / RG.shockT, 0, 1), R = RG.shockR * easeOut(k);
+    c.save(); c.globalAlpha *= 1 - k * .7;
+    for (const [w, col] of [[8, 'rgba(91,26,5,.9)'], [3.5, '#ffe9b0']]) { c.strokeStyle = col; c.lineWidth = w; ell(c, s.x, s.y - 4, R, R * .2); c.stroke(); }
+    c.restore();
+  }
+
   // ---------- 초승달 (2페이즈): 짙은 남색 외곽선 + 은백색 + 안쪽 밝은 호. 단순 도형 ----------
   function crescentPath(c, R) {
     const r = R * .86, d = R * .45, x = (d * d + R * R - r * r) / (2 * d), h = Math.sqrt(R * R - x * x);
@@ -549,6 +623,18 @@
     }
     c.restore();
   }
+  // 합체 2단계: 초승달 하나 = 원(중심 x,y)의 120° 호. 바깥 테두리는 셋이 이어져 하나의 원이 되고, 안쪽만 가운데가 두꺼운 초승달 꼴 (이음매에 짧은 선)
+  function drawMoonArc(c, x, y, R, th, span, wMax, glow) {
+    const N = 16, a0 = th - span / 2, Ro = R + 8, at = (a, r) => [x + Math.cos(a) * r, y + Math.sin(a) * r], rin = s => Ro - (6 + (wMax - 6) * Math.sin(Math.PI * s));
+    const inner = i => at(a0 + i / N * span, rin(i / N));
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath(); c.arc(x, y, Ro, a0, a0 + span); for (let i = N; i >= 0; i--) c.lineTo(...inner(i)); c.closePath();
+    c.fillStyle = mix('#e8f0ff', '#fff6d6', glow); c.fill();
+    c.strokeStyle = '#0d1a4a'; c.lineWidth = 3.4; c.beginPath(); c.arc(x, y, Ro, a0, a0 + span); c.stroke();
+    c.beginPath(); c.moveTo(...inner(0)); for (let i = 1; i <= N; i++) c.lineTo(...inner(i)); c.stroke();
+    c.lineWidth = 2; c.beginPath(); c.moveTo(...at(a0, Ro)); c.lineTo(...inner(0)); c.stroke();
+    c.restore();
+  }
   // 태양: 초승달 셋이 모여 만든다 (r = 반지름, k = 불투명도)
   function drawSunFx(c, x, y, r, k, t) {
     c.save(); c.globalAlpha *= k;
@@ -560,41 +646,41 @@
     c.restore();
   }
 
-  // ---------- 분노 게이지 HUD (화면 오른쪽 가장자리 · 보스 체력바 아래): 짙은 푸른 금속 세로 관 + 하단 청록 빛 구슬 ----------
+  // ---------- 분노 게이지 HUD (화면 오른쪽 가장자리 · 보스 체력바 아래): 구리빛 금속 세로 관 + 하단 주황 빛 구슬 (분노 돌진 중에는 더 뜨거운 노랑~붉은 주황) ----------
   // 칸 수 = 1페이즈 5 / 2페이즈 3. 분노 돌진 중에는 가득 찬 채 주황으로 깜빡인다.
   function drawRageGauge(c, b) {
     const n = b.rageMax(), v = b.rageOn ? n : b.rage, tw = 26, th = 150, x = W - 72, y = 96, cx = x + tw / 2, t = G.t;
     const full = v >= n, pulse = .5 + .5 * Math.sin(t * 10), warm = b.rageOn ? .5 + .5 * pulse : 0;
     c.save(); c.lineJoin = 'round';
-    c.fillStyle = '#07101c'; rrect(c, x - 6, y - 6, tw + 12, th + 12, 9); c.fill();              // 외곽선
-    const mg = c.createLinearGradient(x - 4, 0, x + tw + 4, 0); mg.addColorStop(0, '#1b3a63'); mg.addColorStop(.3, '#3d70a6'); mg.addColorStop(.65, '#1a3558'); mg.addColorStop(1, '#0e1f36');
+    c.fillStyle = '#1a0a04'; rrect(c, x - 6, y - 6, tw + 12, th + 12, 9); c.fill();              // 외곽선
+    const mg = c.createLinearGradient(x - 4, 0, x + tw + 4, 0); mg.addColorStop(0, '#5a2c12'); mg.addColorStop(.3, '#b3631f'); mg.addColorStop(.65, '#4a2410'); mg.addColorStop(1, '#2a1408');
     c.fillStyle = mg; rrect(c, x - 4, y - 4, tw + 8, th + 8, 7); c.fill();                          // 금속 관
-    c.fillStyle = '#071326'; rrect(c, x + 2, y, tw - 4, th, 4); c.fill();                           // 안쪽 홈
+    c.fillStyle = '#1e0e06'; rrect(c, x + 2, y, tw - 4, th, 4); c.fill();                           // 안쪽 홈
     const ch = th / n;
     for (let i = 0; i < n; i++) {
       const cy = y + th - (i + 1) * ch + 2, h = ch - 4, lit = i < v;
-      c.fillStyle = '#0d2038'; rrect(c, x + 4, cy, tw - 8, h, 3); c.fill();
+      c.fillStyle = '#2c140a'; rrect(c, x + 4, cy, tw - 8, h, 3); c.fill();
       if (!lit) continue;
       const dying = !b.rageOn && i === v - 1 && b.rageT > RG.decay - 3 && Math.sin(t * 16) > 0;  // 곧 줄어들 칸은 깜빡임
       if (dying) continue;
-      const g = c.createLinearGradient(0, cy, 0, cy + h); g.addColorStop(0, mix('#8ffaff', '#ffd24a', warm)); g.addColorStop(1, mix('#18a9bd', '#ff6a1f', warm));
+      const g = c.createLinearGradient(0, cy, 0, cy + h); g.addColorStop(0, mix('#ffc36b', '#fff2a8', warm)); g.addColorStop(1, mix('#ec7a1f', '#ff4f12', warm));
       c.fillStyle = g; rrect(c, x + 4, cy, tw - 8, h, 3); c.fill();
       c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(x + 6, cy + 2, 3, h - 4);
       if (b.rageFlash > 0 && i === v - 1) { c.fillStyle = `rgba(255,255,255,${b.rageFlash / .5 * .8})`; rrect(c, x + 4, cy, tw - 8, h, 3); c.fill(); }
     }
-    // 하단 청록 빛 구슬 (금속 고리)
+    // 하단 주황 빛 구슬 (구리 고리)
     const oy = y + th + 24, glow = n ? v / n : 0, rr = 17;
-    c.fillStyle = '#07101c'; ell(c, cx, oy, rr + 4, rr + 4); c.fill();
-    c.fillStyle = '#2a5a8c'; ell(c, cx, oy, rr + 1, rr + 1); c.fill();
-    c.fillStyle = '#0a1830'; ell(c, cx, oy, rr - 4, rr - 4); c.fill();
+    c.fillStyle = '#1a0a04'; ell(c, cx, oy, rr + 4, rr + 4); c.fill();
+    c.fillStyle = '#9a5220'; ell(c, cx, oy, rr + 1, rr + 1); c.fill();
+    c.fillStyle = '#1e0e06'; ell(c, cx, oy, rr - 4, rr - 4); c.fill();
     const og = c.createRadialGradient(cx, oy, 0, cx, oy, rr - 3);
-    og.addColorStop(0, mix('#eaffff', '#fff2b0', warm)); og.addColorStop(.5, mix('#3fe6f2', '#ff8a1f', warm)); og.addColorStop(1, mix('#0f6f86', '#7a2410', warm));
+    og.addColorStop(0, mix('#fff0cc', '#fffbe0', warm)); og.addColorStop(.5, mix('#ff9a30', '#ffd23a', warm)); og.addColorStop(1, mix('#8a3512', '#c0320c', warm));
     c.globalAlpha = .45 + .55 * Math.max(glow, warm); c.fillStyle = og; ell(c, cx, oy, rr - 3 + (full ? 1.5 * pulse : 0), rr - 3 + (full ? 1.5 * pulse : 0)); c.fill(); c.globalAlpha = 1;
-    c.strokeStyle = '#6fa4d6'; c.lineWidth = 2; c.beginPath(); c.arc(cx, oy, rr + 1, Math.PI * .1, Math.PI * .9); c.stroke();
+    c.strokeStyle = '#e8944a'; c.lineWidth = 2; c.beginPath(); c.arc(cx, oy, rr + 1, Math.PI * .1, Math.PI * .9); c.stroke();
     // 글자
-    c.textAlign = 'center'; c.font = font(12, true); c.lineWidth = 3; c.strokeStyle = 'rgba(5,10,20,.9)';
+    c.textAlign = 'center'; c.font = font(12, true); c.lineWidth = 3; c.strokeStyle = 'rgba(26,10,4,.9)';
     const lab = b.rageOn ? '분노!' : '분노', ly = y - 12;
-    c.strokeText(lab, cx, ly); c.fillStyle = b.rageOn ? '#ffd24a' : '#bfefff'; c.fillText(lab, cx, ly);
+    c.strokeText(lab, cx, ly); c.fillStyle = b.rageOn ? '#ffe066' : '#ffd9a0'; c.fillText(lab, cx, ly);
     c.font = font(11, true); c.strokeText(`${v}/${n}`, cx, oy + rr + 16); c.fillStyle = '#fff'; c.fillText(`${v}/${n}`, cx, oy + rr + 16);
     if (b.phase2) { // 초승달 개수 표시 (3개가 되면 태양)
       for (let i = 0; i < MN.max; i++) { c.save(); c.globalAlpha = i < b.moons.length ? 1 : .28; c.translate(x - 20, y + 10 + i * 24); c.scale(.55, .55); drawMoonIcon(c); c.restore(); }
@@ -603,10 +689,19 @@
   }
   function drawMoonIcon(c) { crescentPath(c, 10); c.fillStyle = '#e8f0ff'; c.fill(); c.strokeStyle = '#0d1a4a'; c.lineWidth = 3; c.lineJoin = 'round'; c.stroke(); }
 
-  // 초승달 궤도: 화면(카메라) 기준 타원. u 0~1 = 한 바퀴. 달마다 크기 · 방향 · 높이가 다르다
+  // 초승달 궤도: 화면(카메라) 기준 타원. u 1 = 한 바퀴(시간 균등). 달마다 크기 · 높이가 다르고 방향은 모두 시계방향(화면 y 가 아래로 늘어나므로 ph 가 늘어나는 쪽).
+  // 납작한 타원은 각도를 균일하게 돌리면 양 끝에서 느리고 위아래에서 빨라 보이므로(최대/평균 1.5배↑), 호길이 표(MOON_ARC)로 ph 를 보정해 눈에 보이는 속도를 거의 일정하게 한다.
+  // 세 달이 같은 표를 쓰므로 위상 간격(i*2.1)이 영원히 유지된다.
+  const MOON_R = .115, MOON_N = 256, MOON_ARC = (() => { const S = [0]; for (let j = 1; j <= MOON_N; j++) { const q = (j - .5) / MOON_N * Math.PI * 2; S.push(S[j - 1] + Math.hypot(Math.sin(q), MOON_R * Math.cos(q))); } return S; })();
+  const moonLen = ph => { const T = Math.PI * 2, n = Math.floor(ph / T), x = (ph - n * T) / T * MOON_N, j = Math.min(MOON_N - 1, Math.floor(x)); return n * MOON_ARC[MOON_N] + MOON_ARC[j] + (MOON_ARC[j + 1] - MOON_ARC[j]) * (x - j); }; // ph → 호길이
+  function moonPh(len) { // 호길이 → ph
+    const P = MOON_ARC[MOON_N], n = Math.floor(len / P), r = len - n * P; let lo = 0, hi = MOON_N;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (MOON_ARC[m] <= r) lo = m; else hi = m; }
+    return (n * MOON_N + lo + (r - MOON_ARC[lo]) / (MOON_ARC[lo + 1] - MOON_ARC[lo])) / MOON_N * Math.PI * 2;
+  }
   function moonOrbit(i, u, cam) {
-    const k = i % 3, ph = u * Math.PI * 2 * (i % 2 ? -1 : 1) + i * 2.1;
-    return { x: cam.x + W / 2 + [470, 340, 540][k] * Math.cos(ph), y: [170, 150, 215][k] + [55, 40, 45][k] * Math.sin(ph) + Math.sin(ph * 2.3 + i) * 10 };
+    const k = i % 3, ph = moonPh(moonLen(i * 2.1) + u * MOON_ARC[MOON_N]);
+    return { ph, x: cam.x + W / 2 + [470, 340, 540][k] * Math.cos(ph), y: [170, 150, 215][k] + [55, 40, 45][k] * Math.sin(ph) + Math.sin(ph * 2.3 + i) * 4 };
   }
 
   class Lonas extends Enemy {
@@ -626,7 +721,7 @@
       this.blocks = []; this.pend = []; this.blockT = 1.5; this.blockWave = 0;
       this.horizonCD = 12; this.horizonSaid = false; this.horizon = null; this.hzDir = 1; this.hzTx = x; // 지평 섬광: 쿨다운은 update(dt) 의 dt 로만 줄어든다
       this.tfN = 0; this.rage = 0; this.rageT = 0; this.rageOn = false; this.rageFlash = 0; this.rg = null; this.stunT = 0; // 분노 게이지(칸) · 마지막 피격 후 경과 · 돌진 기믹 중 · 방금 찬 칸 반짝임
-      this.moons = []; this.sun = null; this.sunPos = { x: x, y: 110 }; this.flame = 0; this.pFeet = feetY; // 2페이즈 초승달 · 합쳐진 태양 연출 · 백조 불꽃 세기 · 프로메가 마지막으로 서 있던 발밑 높이
+      this.moons = []; this.sun = null; this.sunPos = { x: x, y: 110 }; this.flame = 0; this.tilt = 0; this.moonCD = 0; this.pFeet = feetY; // 2페이즈 초승달 · 합쳐진 태양 연출 · 백조 불꽃 세기 · 프로메가 마지막으로 서 있던 발밑 높이
       World.lonasNight = 0;
       this.syncBox();
     }
@@ -750,7 +845,17 @@
     }
     rageReset() { this.rage = 0; this.rageT = 0; this.rageOn = false; this.rg = null; this.stunT = 0; }
     // ----- 분노 돌진 (1페이즈 5/5): 마차가 프로메 발밑 높이를 따라 3회 돌진. 낮음 · 높음을 섞는다 -----
-    rgPlan() { const a = ['low', 'high', Math.random() < .5 ? 'low' : 'high']; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+    // 돌진 구성: n 번 중 diveN 번은 급강하(dive), 나머지는 가로(낮음/높음 무작위). 순서는 무작위, 가능하면 가로가 연달아 나오지 않게
+    rgPlan() {
+      const n = RG.n, dn = Math.min(RG.diveN, n), a = [];
+      for (let i = 0; i < n - dn; i++) a.push(Math.random() < .5 ? 'low' : 'high');
+      while (a.length < n) a.push('dive');
+      for (let t = 0; t < 40; t++) {
+        for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+        if (!a.some((k, i) => i && k !== 'dive' && a[i - 1] !== 'dive')) break;
+      }
+      return a;
+    }
     rgStartX(dir) { const a = this.arena, cx = World.cam ? World.cam.x : 0; return dir > 0 ? Math.max(a.x0 - 40, cx + 150) : Math.min(a.x1 + 40, cx + W - 150); } // 화면 안쪽 가장자리에서 출발 (후진해도 마차가 보이게)
     rgLane(type, base) { // 돌진 띠(판정 상자) 높이. 낮음: 아랫변 = 발밑 / 높음: 아랫변 = 발밑 - highGap
       const bot = type === 'low' ? base : base - RG.highGap, fy = bot - (RG.boxTop + RG.boxH);
@@ -761,48 +866,80 @@
       const p = World.player, a = this.arena, dir = p && p.cx < (a.x0 + a.x1) / 2 ? -1 : 1; // 먼 쪽에서 출발해 프로메 쪽으로
       this.rageOn = true; this.rg = { i: 0, plan: this.rgPlan(), dir, dir0: dir, sx: this.rgStartX(dir), lane: null, base: this.pFeet };
       this.tele = null; this.oracle = null; this.drawK = 0; this.cast = 0; this.killHazards();
-      this.setState('rgOut'); sfx('warn'); Audio2.tone(300, 1.2, 'sawtooth', .05, 900); UI.flash('#ff8a1f', .25);
-      if (p) UI.bubble(p, '분노가 가득 찼다! 마차가 달려와 — 높이를 보고 피해!', 2.4);
+      if (this.rg.plan[0] === 'dive') this.rgDiveBegin(); else this.setState('rgOut');
+      sfx('warn'); Audio2.tone(300, 1.2, 'sawtooth', .05, 900); UI.flash('#ff8a1f', .25);
+      if (p) UI.bubble(p, '분노가 가득 찼다! 마차가 달려든다 — 예고선과 높이를 보고 피해!', 2.4);
     }
     rgNext() { // 한 번의 돌진이 끝남: 남았으면 반대편에서 다시, 3회가 끝나면 경직
       const r = this.rg; r.i++;
+      r.stuck = r.plan[r.i - 1] === 'dive'; // 급강하로 끝나면 박힌 자리에서 비틀거린다
       if (r.i >= RG.n) { this.stunT = 0; this.setState('rgStun'); return; }
       r.dir = -r.dir; r.sx = this.rgStartX(r.dir); this.setState('rgGap');
     }
+    // ----- 대각선 급강하: 하늘 출발점(프로메 반대편 위, 화면 안) → 프로메 x 에 예고선 → 직선 낙하 → 착탄 충격파 -----
+    rgDivePlan(p) {
+      const a = this.arena, cam = World.cam || { x: 0, y: 0 }, base = Math.min(this.groundY, this.pFeet), sy = cam.y + RG.diveTop, px = p ? p.cx : (a.x0 + a.x1) / 2;
+      const hLo = diveH(RG.diveAng1, base, sy), hHi = diveH(RG.diveAng0, base, sy), pref = px < (a.x0 + a.x1) / 2 ? 1 : -1; // 출발 쪽: 프로메 반대편(+1 = 오른쪽 위)
+      let best = null;
+      for (const side of [pref, -pref]) {
+        const hi = Math.min(hHi, side > 0 ? cam.x + W - RG.diveMargin - px : px - (cam.x + RG.diveMargin)), room = side > 0 ? px - a.x0 : a.x1 - px; // room = 반대쪽(도망칠) 공간
+        if (hi < hLo) continue;
+        if (!best || (best.room < RG.diveRoom && room > best.room)) best = { side, hi, room };
+        if (room >= RG.diveRoom) { best = { side, hi, room }; break; }
+      }
+      const side = best ? best.side : pref, H = best ? rand(hLo, best.hi) : hLo;
+      return { d: -side, sx: clamp(px + side * H, a.x0 - 200, a.x1 + 200), sy, tx: px, base, g: null };
+    }
+    rgDiveBegin() { this.rg.dv = this.rgDivePlan(World.player); this.setState('rgDiveOut'); }
+    rgDiveAim(v, p) { // 착탄 x: 프로메를 따라가되 각도(35~55°)와 아레나 안으로 제한
+      const a = this.arena, x = p ? p.cx : v.tx; v.base = Math.min(this.groundY, this.pFeet);
+      const lo = diveH(RG.diveAng1, v.base, v.sy), hi = diveH(RG.diveAng0, v.base, v.sy);
+      v.tx = clamp(clamp(x, v.d > 0 ? v.sx + lo : v.sx - hi, v.d > 0 ? v.sx + hi : v.sx - lo), a.x0 + 30, a.x1 - 30);
+    }
+    rgDiveBox() { const v = this.rg.dv, g = v.g, c = dvLoc({ x: this.px, y: this.fy }, g.a, v.d, RG.boxX0 + RG.boxW / 2, RG.boxTop + RG.boxH / 2); return { cx: c.x, cy: c.y, ux: v.d * Math.cos(g.a), uy: Math.sin(g.a), hw: RG.boxW / 2, hh: RG.boxH / 2 }; }
+    rgDiveLand(v) {
+      const g = v.g; this.px = g.ex; this.fy = g.ey; v.s = g.len; this.setState('rgDiveLand'); this.rg.shock = { x: v.tx, y: v.base, t: 0, hit: false };
+      sfx('boom'); World.shake(9, .3); Audio2.noise(.5, .3, 600, 'lowpass');
+      for (let i = 0; i < 18; i++) { const sg = i % 2 ? 1 : -1; Particles.add({ x: v.tx + rand(-20, 20), y: v.base - 4, vx: sg * rand(80, 300), vy: -rand(60, 240), life: .55, size: rand(3, 6), color: i % 3 ? '#ff8a1f' : '#d8c8a0', glow: i % 3 > 0 }); }
+    }
     // ----- 2페이즈 3/3: 초승달 1개. 3개가 되면 화면 위 가운데로 모여 태양이 된다 -----
     spawnMoon() {
-      const m = { i: this.moons.length, sx: this.px, sy: this.fy - 70, x: this.px, y: this.fy - 70, age: 0, u: 0, pend: false, glow: 0 };
+      const m = { i: this.moons.length, sx: this.px, sy: this.fy - 70, x: this.px, y: this.fy - 70, age: 0, u: 0, glow: 0, rot: 0, arc: 0 };
       this.moons.push(m); sfx('blink'); Audio2.tone(900, .6, 'sine', .07, 1800); Particles.burst(m.sx, m.sy, 14, { color: '#cfe2ff', glow: true, max: 260 });
       if (this.moons.length >= MN.max) this.startMerge();
     }
     canMoonFire() { return this.active && !this.down && this.grounded && !/^(hz|transform|sunMerge|remount)/.test(this.state); }
     updateMoons(dt) {
       if (!this.moons.length || !this.active || this.down) return;
-      const cam = World.cam || { x: 0, y: 0 }, p = World.player;
-      if (this.state === 'sunMerge') { // 소용돌이치며 화면 위 가운데로 모인다
-        const k = easeInOut(clamp(this.st / MN.merge, 0, 1)), tx = cam.x + W / 2, ty = 110, an = k * 2.6, co = Math.cos(an), si = Math.sin(an);
+      const cam = World.cam || { x: 0, y: 0 }, p = World.player; this.moonCD = Math.max(0, this.moonCD - dt);
+      if (this.state === 'sunMerge') { // 1단계 모이기: 소용돌이치며 상단 중앙으로 → 2단계 고리: 120° 간격 원을 이뤄 시계방향으로 돌며 빛이 모인다
+        const tx = cam.x + W / 2, ty = 110, kg = easeInOut(clamp(this.st / MN.gather, 0, 1)), kr = clamp((this.st - MN.gather) / MN.ring, 0, 1);
+        const an = kg * 2.6, co = Math.cos(an), si = Math.sin(an), spin = easeInOut(kr) * MN.spin;
         this.sunPos = { x: tx, y: ty };
-        for (const m of this.moons) { const dx = m.mx - tx, dy = m.my - ty; m.x = tx + (dx * co - dy * si) * (1 - k); m.y = ty + (dx * si + dy * co) * (1 - k); m.glow = k; }
+        for (const m of this.moons) {
+          const th = -Math.PI / 2 + m.i * Math.PI * 2 / MN.max + spin, dx = m.mx - tx, dy = m.my - ty, tr = th + Math.PI, df = ((tr - m.rot0) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); // 초승달 바깥 곡면이 고리 바깥을 향하게 시계방향으로 돌려 맞춘다
+          m.x = tx + (dx * co - dy * si) * (1 - kg) + Math.cos(th) * MN.ringR * kg; m.y = ty + (dx * si + dy * co) * (1 - kg) + Math.sin(th) * MN.ringR * kg;
+          m.rot = m.rot0 + df * kg; m.th = th; m.glow = .6 * kg + .4 * kr; m.arc = clamp(kr / .3, 0, 1);
+        }
         return;
       }
       for (const m of this.moons) {
         m.age += dt;
-        if (m.age < MN.rise) { const k = easeOut(m.age / MN.rise), o = moonOrbit(m.i, 0, cam); m.x = lerp(m.sx, o.x, k); m.y = lerp(m.sy, o.y, k); continue; } // 땅에서 솟아올라 궤도에 오른다
-        const lap = MN.lap * (1 - MN.lapStep * m.i);
-        if (!m.pend) { m.u += dt / lap; if (m.u >= 1) { m.u = 1; m.pend = true; } }
-        const o = moonOrbit(m.i, m.u, cam); m.x = o.x; m.y = o.y;
-        m.glow = clamp((m.u - (1 - MN.tele / lap)) / (MN.tele / lap), 0, 1);
-        if (m.pend && p && this.canMoonFire()) { // 한 바퀴를 돌 때마다 프로메를 향해 화살 1발
+        const lap = MN.lap * (1 - MN.lapStep * m.i), o = moonOrbit(m.i, m.u += dt / lap, cam); // 각속도 일정: 한 바퀴 = lap 초
+        if (m.age < MN.rise) { const k = easeInOut(m.age / MN.rise); m.x = lerp(m.sx, o.x, k); m.y = lerp(m.sy, o.y, k); m.glow = 0; } // 땅에서 솟아오르며 이미 도는 궤도에 부드럽게 합류
+        else { m.x = o.x; m.y = o.y; m.glow = clamp((m.u - (1 - MN.tele / lap)) / (MN.tele / lap), 0, 1); }
+        m.rot = m.i * 2.1 - .5 + m.u * Math.PI * 2; m.arc = 0; // 모양도 시계방향으로 일정하게 천천히 자전: 공전 한 바퀴에 한 바퀴
+        if (m.age >= MN.rise && m.u >= 1 && this.moonCD <= 0 && p && this.canMoonFire()) { // 한 바퀴를 돌 때마다 프로메를 향해 화살 1발 (못 쏘는 동안에도 계속 돈다)
           const an = Math.atan2(p.cy - 6 - m.y, p.cx - m.x);
           World.add(new Bullet(m.x, m.y, Math.cos(an) * MN.arrow, Math.sin(an) * MN.arrow, { r: 6, dmg: 1, life: 2.8, color: '#cfe2ff', draw: drawMoonArrow }));
-          Audio2.tone(1500, .2, 'triangle', .07, 700); m.pend = false; m.u = 0; m.glow = 0;
+          Audio2.tone(1500, .2, 'triangle', .07, 700); m.u -= 1; m.glow = 0; this.moonCD = MN.spacing;
         }
       }
     }
     startMerge() {
       this.tele = null; this.oracle = null; this.drawK = 0; this.horizon = null; this.rage = 0; this.rageT = 0; this.vx = 0; this.running = false;
       this.killHazards(); for (const e of World.ents) if (e instanceof MoonDeer || e instanceof Bullet) e.dead = true;
-      for (const m of this.moons) { m.mx = m.x; m.my = m.y; }
+      for (const m of this.moons) { m.mx = m.x; m.my = m.y; m.rot0 = m.rot; m.arc = 0; }
       this.setState('sunMerge'); Audio2.tone(500, MN.merge, 'sine', .07, 1500);
     }
     finishMerge() { // 태양이 되는 순간: 1페이즈로 되돌아가 체력 75%. 마차에 다시 오른다
@@ -898,8 +1035,9 @@
       if (!this.rageBusy() && this.rage > 0) { this.rageT += dt; if (this.rageT >= RG.decay) { this.rageT -= RG.decay; this.rage--; } } // 15초 무피격마다 1칸 감소
       if ((this.state === 'sunMerge' || this.state === 'remount') && p) p.invT = Math.max(p.invT, .15); // 태양 연출 중 프로메 보호
       if (this.sun) { this.sun.t += dt; if (this.sun.t >= MN.sun) this.sun = null; }
-      const ft = this.rageOn ? ({ rgOut: .7, rgTele: .7 + .3 * clamp(this.st / RG.tele, 0, 1), rgDash: 1, rgGap: .65, rgStun: .15 })[this.state] ?? .5 : .18 * this.rage / this.rageMax();
+      const ft = this.rageOn ? ({ rgOut: .7, rgTele: .7 + .3 * clamp(this.st / RG.tele, 0, 1), rgDash: 1, rgGap: .65, rgStun: .15, rgDiveOut: .7, rgDiveTele: .7 + .3 * clamp(this.st / RG.diveTele, 0, 1), rgDive: 1, rgDiveLand: .65 })[this.state] ?? .5 : .18 * this.rage / this.rageMax();
       this.flame = lerp(this.flame, ft, 1 - Math.pow(.02, dt));
+      if (!(this.rageOn && /^rgDive/.test(this.state)) && !(this.rageOn && this.state === 'rgStun' && this.rg && this.rg.stuck)) this.tilt = lerp(this.tilt, 0, 1 - Math.pow(1e-8, dt)); // 급강하 기울기는 그 밖에서는 빠르게 풀린다
       this.updateMoons(dt);
       this.updateBlocks(dt);
       if (!this.grounded) this.updateAir(dt, p, a); else this.updateGround(dt, p, a);
@@ -1064,16 +1202,51 @@
           if ((r.dir > 0 ? this.px > a.x1 + 130 : this.px < a.x0 - 130) || this.st > 6) this.rgNext();
           break;
         }
+        case 'rgDiveOut': { // 하늘 출발점으로 날아오른다 (착탄점은 아직 정하지 않음)
+          const r = this.rg, v = r.dv, d = v.sx - this.px; this.face = v.d; this.chGlow = clamp(this.st / .3, 0, 1);
+          this.px += clamp(d, -2400 * dt, 2400 * dt); this.fy = lerp(this.fy, v.sy, ease(.0005)); this.rgDiveAim(v, p); v.g = diveGeo(v); this.tilt = lerp(this.tilt, v.d * v.g.a, ease(.002));
+          if (Math.random() < .9) Particles.add({ x: this.px - v.d * 40, y: this.fy + rand(0, 24), vx: -v.d * 80, life: .4, size: 4, color: '#ff9a3c', glow: true });
+          if ((Math.abs(d) < 6 && Math.abs(this.fy - v.sy) < 8) || this.st > 1.2) { this.px = v.sx; this.fy = v.sy; this.setState('rgDiveTele'); sfx('warn'); }
+          break;
+        }
+        case 'rgDiveTele': { // 0.8초 예고: 하늘에서 불꽃을 키우며 대각선 예고선 → 마지막 0.25초는 착탄점 고정
+          const r = this.rg, v = r.dv, k = clamp(this.st / RG.diveTele, 0, 1);
+          if (this.st < RG.diveTele - RG.diveLock) this.rgDiveAim(v, p);
+          v.g = diveGeo(v); this.face = v.d; this.hitDone = false; this.px = v.sx; this.fy = v.sy + Math.sin(this.t * 14) * 2 * k; this.chGlow = k; this.tilt = lerp(this.tilt, v.d * v.g.a, ease(.002)); v.s = 0;
+          if (Math.random() < .6) Particles.add({ x: this.px - v.d * rand(30, 90), y: this.fy + rand(-30, 10), vx: -v.d * rand(40, 120), vy: -rand(40, 120), life: .5, size: rand(3, 5), color: Math.random() < .5 ? '#ff8a1f' : '#ffd24a', glow: true });
+          if (this.st >= RG.diveTele) { this.setState('rgDive'); sfx('slash3'); Audio2.noise(.7, .25, 1200, 'bandpass'); World.shake(3, .15); }
+          break;
+        }
+        case 'rgDive': { // 예고선을 따라 820px/s 직선 낙하 (진행 방향으로 기울어 날아간다)
+          const r = this.rg, v = r.dv, g = v.g; this.chGlow = 1; this.face = v.d; this.tilt = v.d * g.a;
+          v.s = Math.min(g.len, v.s + RG.diveSpeed * dt); this.px = v.sx + g.ux * v.s; this.fy = v.sy + g.uy * v.s;
+          const bx = this.rgDiveBox();
+          if (!this.hitDone && p && obbHitRect(bx.cx, bx.cy, bx.ux, bx.uy, bx.hw, bx.hh, p) && p.damage(RG.dmg, { cx: bx.cx, x: bx.cx })) this.hitDone = true;
+          if (Math.random() < .9) Particles.add({ x: this.px - g.ux * rand(30, 80), y: this.fy - g.uy * rand(30, 80) + rand(-14, 14), vx: -g.ux * rand(80, 200), vy: -g.uy * rand(80, 200), life: .4, size: rand(3, 5), color: Math.random() < .5 ? '#ff8a1f' : '#ffd24a', glow: true });
+          if (v.s >= g.len || this.st > 3) this.rgDiveLand(v);
+          break;
+        }
+        case 'rgDiveLand': { // 지면에 박혀 0.5초: 충격파(반경 90px · 0.3초 · 피해 1)가 지면을 따라 퍼진다
+          const r = this.rg, v = r.dv, sh = r.shock; this.chGlow = 1; this.face = v.d; this.tilt = v.d * v.g.a * (1 - .1 * clamp(this.st / .2, 0, 1)); this.fy = lerp(v.g.ey, v.base - RG.sinkLand, easeOut(clamp(this.st / .1, 0, 1)));
+          if (sh && sh.t < RG.shockT) {
+            sh.t += dt; const R = RG.shockR * easeOut(clamp(sh.t / RG.shockT, 0, 1));
+            if (!sh.hit && p && overlap({ x: sh.x - R, y: sh.y - RG.shockH, w: R * 2, h: RG.shockH }, p) && p.damage(RG.shockDmg, { cx: sh.x, x: sh.x })) sh.hit = true;
+          }
+          if (Math.random() < .5) Particles.add({ x: v.tx + rand(-30, 30), y: v.base - 4, vx: rand(-60, 60), vy: -rand(40, 130), life: .5, size: rand(3, 5), color: Math.random() < .5 ? '#ff8a1f' : '#fff2b0', glow: true });
+          if (this.st >= RG.diveLand) this.rgNext();
+          break;
+        }
         case 'rgGap': { // 돌진 사이: 다음 출발 자리로 돌아가 숨을 고른다
-          const r = this.rg, d = r.sx - this.px; this.face = r.dir;
+          const r = this.rg, dv = r.plan[r.i] === 'dive', d = dv ? 0 : r.sx - this.px; if (!dv) this.face = r.dir;
           this.px += clamp(d, -2600 * dt, 2600 * dt); this.fy = lerp(this.fy, this.hoverY + bob, ease(.01));
-          if (this.st >= RG.gap) { this.px = r.sx; this.setState('rgTele'); sfx('warn'); }
+          if (this.st >= RG.gap) { if (dv) { this.rgDiveBegin(); sfx('warn'); } else { this.px = r.sx; this.setState('rgTele'); sfx('warn'); } }
           break;
         }
         case 'rgStun': { // 3회가 끝나면 아레나 가운데로 돌아와 낮게 주저앉는다: 큰 딜 창 (도착한 뒤 2.4초)
-          const sx = clamp((World.cam ? World.cam.x : 0) + W / 2, a.x0 + 150, a.x1 - 150), d = sx - this.px;
+          const r = this.rg, stuck = r && r.stuck && r.dv, sx = stuck ? this.px : clamp((World.cam ? World.cam.x : 0) + W / 2, a.x0 + 150, a.x1 - 150), d = sx - this.px;
           if (Math.abs(d) > 8) this.px += clamp(d, -1800 * dt, 1800 * dt); else this.stunT += dt;
-          this.fy = lerp(this.fy, this.lowY + Math.sin(this.t * 3) * 4, ease(.02)); this.facePlayer();
+          if (stuck) { this.fy = lerp(this.fy, r.dv.base - RG.sinkStun + Math.sin(this.t * 7) * 3, ease(.02)); this.face = r.dv.d; this.tilt = r.dv.d * r.dv.g.a * (.55 + .06 * Math.sin(this.t * 6)); } // 지면에 박힌 채 비틀거림
+          else { this.fy = lerp(this.fy, this.lowY + Math.sin(this.t * 3) * 4, ease(.02)); this.facePlayer(); }
           if (Math.random() < .35) Particles.add({ x: this.px + rand(-40, 60), y: this.fy + rand(-10, 30), vx: rand(-50, 50), vy: -rand(30, 90), life: .5, size: 3, color: Math.random() < .5 ? '#ff8a1f' : '#fff2b0', glow: true });
           if (this.stunT >= RG.stun || this.st > RG.stun + 5) { this.rageReset(); this.setState('rise'); }
           break;
@@ -1212,6 +1385,10 @@
       if (this.tele && this.tele.type === 'horizon') drawHorizonTele(c, this.arena, this.groundY, clamp(this.st / HZ.tele, 0, 1), this.tele.dir, this.t, this.tele.moon, this.px + this.tele.dir * 30, World.player);
       // 분노 돌진 예고: 프로메 발밑 높이에 낮음/높음 띠
       if (this.rageOn && this.state === 'rgTele' && this.rg && this.rg.lane) drawRageTele(c, this.arena, this.rg.lane, clamp(this.st / RG.tele, 0, 1), this.st >= RG.lock, this.rg.dir, this.t, World.player);
+      // 급강하 예고선(예고 중) · 착탄 충격파
+      const dvv = this.rageOn && this.rg && this.rg.dv;
+      if (dvv && dvv.g && (this.state === 'rgDiveTele' || this.state === 'rgDive')) drawDiveTele(c, dvv, dvv.g, this.state === 'rgDive' ? 1 : clamp(this.st / RG.diveTele, 0, 1), this.state === 'rgDive' || this.st >= RG.diveTele - RG.diveLock, this.t, World.player);
+      if (this.rageOn && this.rg && this.rg.shock && this.state === 'rgDiveLand') drawDiveShock(c, this.rg.shock);
       // 조준선 (빛의 화살 / 피톤의 독화살): 어두운 선 + 밝은 선 이중 선
       if (this.tele && this.tele.type === 'line') {
         const b = this.bowPos(), an = Math.atan2(this.tele.ty - b.y, this.tele.tx - b.x), poison = this.tele.col === 'poison';
@@ -1239,7 +1416,11 @@
       c.fillStyle = `rgba(0,0,0,${clamp(.28 - hgt / 1200, .06, .28)})`;
       ell(c, this.px, this.groundY, clamp(40 - hgt / 12, 16, 40), 5); c.fill();
       const st = { t: this.t, draw: this.drawK, night, run: this.grounded && this.running && this.onGround, cast: this.cast, down: this.down, flash: this.flashT > 0 };
-      drawLonas(c, this.px, this.fy, this.face, st);
+      const tilted = !this.grounded && Math.abs(this.tilt) > .001, g0 = this.rg && this.rg.dv && this.rg.dv.g;
+      if (this.rageOn && this.state === 'rgDive' && g0) { const o = dvLoc({ x: this.px, y: this.fy }, g0.a, this.rg.dv.d, -40, 2); drawDiveTail(c, o.x, o.y, g0.ux, g0.uy, this.t, 1); }
+      if (tilted) { c.save(); c.translate(this.px, this.fy); c.rotate(this.tilt); }
+      drawLonas(c, tilted ? 0 : this.px, tilted ? 0 : this.fy, this.face, st);
+      if (tilted) c.restore();
       if (this.state === 'rgDash' && this.rg) { // 돌진 속도선 (뒤쪽으로 흐르는 빛 줄기)
         const d = this.rg.dir, bx = this.rgBox();
         for (let i = 0; i < 6; i++) {
@@ -1248,13 +1429,22 @@
           c.fillStyle = g; c.fillRect(Math.min(x0, x1), yy, len, 3);
         }
       }
-      if (!this.grounded || this.state === 'transform') drawChariot(c, this.px, this.fy, this.face, this.t, this.chAlpha, this.chGlow, this.flame);
-      // 2페이즈 초승달 · 모이는 빛 · 합쳐진 태양
-      for (const m of this.moons) drawMoon(c, m.x, m.y, 24, -.5 + Math.sin(this.t * 1.5 + m.i) * .15, m.glow, this.t);
-      if (this.state === 'sunMerge') { const k = easeInOut(clamp(this.st / MN.merge, 0, 1)); drawSunFx(c, this.sunPos.x, this.sunPos.y, 8 + 34 * k, .25 + .6 * k, this.t); }
+      if (!this.grounded || this.state === 'transform') {
+        if (tilted) { c.save(); c.translate(this.px, this.fy); c.rotate(this.tilt); }
+        drawChariot(c, tilted ? 0 : this.px, tilted ? 0 : this.fy, this.face, this.t, this.chAlpha, this.chGlow, this.flame);
+        if (tilted) c.restore();
+      }
+      // 2페이즈 초승달 · 모이는 빛 · 합쳐진 태양 (합체: 모이기 → 원 → 황금빛이 차오름)
+      if (this.state === 'sunMerge') { const kg = clamp(this.st / MN.gather, 0, 1), kr = clamp((this.st - MN.gather) / MN.ring, 0, 1); drawSunFx(c, this.sunPos.x, this.sunPos.y, 6 + 6 * kg + 22 * easeInOut(kr), .15 * kg + .75 * kr, this.t); }
+      for (const m of this.moons) {
+        if (m.arc < 1) { c.save(); c.globalAlpha *= 1 - m.arc; drawMoon(c, m.x, m.y, 24, m.rot, this.state === 'sunMerge' ? 0 : m.glow, this.t); c.restore(); }
+        if (m.arc > 0 && this.sunPos) { c.save(); c.globalAlpha *= m.arc; drawMoonArc(c, this.sunPos.x, this.sunPos.y, MN.ringR, m.th, Math.PI * 2 / MN.max, 20, m.glow); c.restore(); }
+      }
       if (this.sun) { const k = this.sun.t / MN.sun; drawSunFx(c, this.sun.x, this.sun.y, 58 * (1 + .3 * easeOut(clamp(k * 3, 0, 1))), 1 - clamp((k - .25) / .75, 0, 1), this.t); }
     }
   }
+
+  Lonas.RG = RG; Lonas.MN = MN; // QA 가 상수를 읽고 구성을 바꿔 볼 수 있게
 
   // ---------- 테마: 제니스 (밝은 지상 낙원 / 달빛 밤) ----------
   const STONES = [['#4be37f', .18, .2], ['#ffd65a', .34, .12], ['#ff5d6c', .66, .14], ['#2b3a8f', .82, .22], ['#5aa8ff', .5, .07]];
@@ -1485,7 +1675,7 @@
   // ---------- 등록 ----------
   BOSSES.lonas = {
     id: 'lonas', order: 2, name: '로나스', title: '데미우르고스 로나스', ref: '아폴로 / 아르테미스', place: '제니스 · 물류 선착장',
-    desc: '쌍둥이 신 아폴로와 아르테미스. 태양 마차에서 화살·독화살·리라 음표를 쏘고, 가끔 지평선을 따라 쓸고 오는 빛의 띠는 ↓ 로 엎드려 피해야 한다. 힘이 절반으로 꺾이면 달빛 아래 땅으로 내려온다. 하늘에 생기는 태양 블록은 곧 불타 사라진다. 피격할 때마다 분노 게이지가 차올라, 1페이즈에서 5칸이 차면 마차가 3번 돌진하고(낮은 돌진은 점프, 높은 돌진은 ↓ 엎드리기, 대시로도 통과) 끝나면 크게 비틀거린다. 2페이즈는 3칸마다 초승달이 하나 생겨 한 바퀴 돌 때마다 화살을 쏘고, 셋이 모이면 태양이 되어 로나스가 체력 75%로 1페이즈에 돌아온다. 게이지는 15초 동안 맞지 않으면 줄어든다.',
+    desc: '쌍둥이 신 아폴로와 아르테미스. 태양 마차에서 화살·독화살·리라 음표를 쏘고, 가끔 지평선을 따라 쓸고 오는 빛의 띠는 ↓ 로 엎드려 피해야 한다. 힘이 절반으로 꺾이면 달빛 아래 땅으로 내려온다. 하늘에 생기는 태양 블록은 곧 불타 사라진다. 피격할 때마다 분노 게이지가 차올라, 1페이즈에서 5칸이 차면 마차가 3번 돌진하고(하늘에서 대각선으로 내려박는 돌진 2번은 예고선 옆으로 벗어나거나 대시, 가로 돌진은 낮으면 점프·높으면 ↓ 엎드리기, 대시로도 통과) 끝나면 크게 비틀거린다. 2페이즈는 3칸마다 초승달이 하나 생겨 천천히 시계방향으로 공전하며 한 바퀴 돌 때마다 화살을 쏘고, 셋이 모여 원을 이룬 뒤 태양이 되어 로나스가 체력 75%로 1페이즈에 돌아온다. 게이지는 15초 동안 맞지 않으면 줄어든다.',
     stars: 3, theme: 'zenith', music: 'boss', spawnX: 1150, color: '#ffd65a',
     cls: () => Lonas,
     portrait: (c, x, y, s = 1) => drawTwinPortrait(c, x, y, s, G.t),

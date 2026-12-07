@@ -9,6 +9,11 @@ const GameScene = {
     if (Input.pressed['KeyP'] && (Input.down['ShiftLeft'] || Input.down['ShiftRight']) && !UI.busy()) {
       G.hpFloor = !G.hpFloor; sfx('beep'); UI.toast(G.hpFloor ? '체력 10% 보호 켜짐' : '체력 10% 보호 꺼짐', G.hpFloor ? '보스 도전에서 체력이 최대 체력의 10% 밑으로 내려가지 않아요' : '보스 도전에서 체력이 0이 되면 쓰러져요');
     }
+    // Shift + M: 게임 마스터 전용 숨김 모듈 장착/해제 (켜면 A 공격이 5연격. 모듈 창에는 나타나지 않는다)
+    if (Input.pressed['KeyM'] && (Input.down['ShiftLeft'] || Input.down['ShiftRight']) && !UI.busy()) {
+      G.gmCombo = !G.gmCombo; sfx(G.gmCombo ? 'clear' : 'beep'); UI.flash('#ff2a3a', .2);
+      UI.toast(G.gmCombo ? '게임 마스터 모듈 장착: 적뢰 오연격' : '게임 마스터 모듈 해제', G.gmCombo ? 'A 5연격 · S 유도 광선 8발 · 가장 가까운 적에게 낙뢰 · Shift + M 으로 해제' : '평소 공격으로 돌아가요');
+    }
     // Shift + H: 보스 체력을 바로 50%로 (2페이즈 진입 확인용)
     if (Input.pressed['KeyH'] && (Input.down['ShiftLeft'] || Input.down['ShiftRight']) && !UI.busy()) {
       const b = World.boss;
