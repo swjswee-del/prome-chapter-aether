@@ -6,6 +6,7 @@
 //  · 관측도 ≥ 25%일 때만 보스가 프로메의 위치를 정확히 안다 (사각지대에 숨으면 마지막 관측 위치(?)를 공격한다)
 //  · 관측도 100% = 관측 완료 → 현재 위치에 그림자 창(점점 늘어남)
 //  · 카메라가 살아 있는 동안 오큘러스는 감시 방벽으로 피해를 크게 덜 받고, 카메라를 모두 부수면 노출(피해 증가)
+//  · 카메라를 전부 부수는 순간 오큘러스가 '빈사'(1페이즈 4초 · 2페이즈 3초): 공격을 멈추고 받는 피해 ×1.6. 첫 카메라가 복구되면 즉시 끝, 재발동은 10초 뒤부터
 //  · 카메라는 프로메의 최근 3초 동선을 녹화해 '재방송' 유령으로 되돌려 보낸다 (가만히 서 있으면 그 자리에 유령)
 // 하데스 모티프: 케르베로스(머리 셋 그림자 사냥개), 스틱스 강(발이 느려지는 검은 물), 비덴트(두 갈래 창), 어둠의 투구
 // 1페이즈: 카메라 3대 + 그림자 이동/구체/분신/재방송/사냥개/스틱스 · 2페이즈(HP 50%): 조명 소등 + 카메라 불빛만, 카메라 4대, 암전 연속 창
@@ -13,6 +14,8 @@
 
 const hr = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const VIO = '#8f7dff', NAVY = '#1c1f4a', NAVY_D = '#11132e';
+// 카메라 복구 시간(초) · 빈사 상태: 지속(1p/2p) · 재발동 대기 · 받는 피해 배율(전멸 노출 ×1.3 을 대체) · 2페이즈 암전 목표
+const EYE_REPAIR_P1 = 11, EYE_REPAIR_P2 = 10, DAZE_DUR_P1 = 4, DAZE_DUR_P2 = 3, DAZE_CD = 10, DAZE_MUL = 1.6, DAZE_DARK = .55;
 
 // ----- 공용 그리기 도구 -----
 const OUT = 'rgba(7,8,26,.92)';
@@ -76,8 +79,9 @@ function drawOculus(c, x, y, face, st = {}) {
     c.strokeStyle = 'rgba(190,175,255,.28)'; c.lineWidth = 1; for (let i = 0; i < 2; i++) { c.beginPath(); c.arc(0, -78, 32 + i * 16, 0, 6.2832); c.stroke(); }
     c.restore();
   }
-  const hov = down ? 0 : Math.sin(t * 2) * 3, br = down ? 0 : Math.sin(t * 1.6) * .012;
-  c.translate(0, -hov); c.rotate(down ? .35 : 0);
+  const faint = !!st.faint; // 빈사: 앞으로 기울어 떨리는 자세
+  const hov = down || faint ? 0 : Math.sin(t * 2) * 3, br = down ? 0 : Math.sin(t * 1.6) * .012;
+  c.translate(0, -hov); c.rotate(down ? .35 : faint ? .2 + Math.sin(t * 16) * .018 : 0);
   const sway = Math.sin(t * 2.4) * 3, sway2 = Math.sin(t * 2.4 - .9) * 4;
   // 그림자 연기 (다리 대신)
   for (let i = 0; i < 5; i++) {
@@ -249,7 +253,7 @@ class OculusEye extends Enemy {
   coneLen() { const gy = this.boss.groundY; return Math.min(700, (gy - this.cy) / Math.max(.3, Math.sin(this.ang))); }
   floorSpot() { const L = this.coneLen(); return { x: this.cx + Math.cos(this.ang) * L, y: this.cy + Math.sin(this.ang) * L }; }
   die() {
-    this.broken = true; this.hittable = false; this.respawnT = this.boss.phase2 ? 8 : 9; this.sees = false;
+    this.broken = true; this.hittable = false; this.respawnT = this.boss.phase2 ? EYE_REPAIR_P2 : EYE_REPAIR_P1; this.sees = false;
     sfx('boom'); World.shake(3, .12);
     Particles.burst(this.cx, this.cy, 16, { color: '#c9c3ff', glow: true, max: 260 });
     this.boss.onEyeBroken(this);
@@ -495,12 +499,13 @@ class Oculus extends Enemy {
     this.watch = 0; this.known = { x: x - 220, y: feetY - 40, t: 0 }; this.locks = 0; this.lockCD = 0; this.aliveN = 0; this.rec = []; this.recT = 0;
     this.lanceQ = []; this.wait = null; this.sightT = 0; this.exposedSaid = false; this.shieldTold = false; this.alerts = []; this.rerunPath = null; this.lastShown = 0;
     this.veil = 1; this.revealT = 0; // 어둠의 투구: 0 = 완전히 안 보임
+    this.dazeCD = 0; this.dazeSaid = false; // 빈사 재발동 대기 · 안내 대사 (새 보스 인스턴스마다 초기화)
   }
   // 안 보일 때의 말풍선은 위치를 드러내지 않게 화면 위쪽 고정
   bubblePos() { return this.unseen ? { x: World.cam.x + W / 2, y: World.cam.y + 220 } : { x: this.cx, y: this.y - 34 }; }
   get unseen() { return this.veil <= 0; }
   // 등장 · 전환 · 격파 · 노출(카메라 전멸) 중에는 항상 보이고, 그 외에는 카메라 원뿔에 몸이 걸쳐야 보인다
-  get revealed() { return !this.active || this.down || this.revealT > 0 || !this.eyes.some(e => !e.broken && !e.dead); }
+  get revealed() { return !this.active || this.down || this.revealT > 0 || this.state === 'faint' || !this.eyes.some(e => !e.broken && !e.dead); }
   inView(b) {
     const pts = [[b.cx, b.y + 10], [b.cx, b.cy], [b.cx, b.feet - 8], [b.x, b.cy], [b.x + b.w, b.cy]];
     return this.eyes.some(e => !e.broken && !e.dead && pts.some(([x, y]) => e.covers(x, y)));
@@ -520,7 +525,7 @@ class Oculus extends Enemy {
     }
   }
   // 감시 방벽: 카메라가 살아 있을수록 오큘러스가 받는 피해가 줄고, 모두 부수면 노출되어 더 아프다
-  get gate() { const n = this.aliveN; return n >= 4 ? .38 : n === 3 ? .42 : n === 2 ? .62 : n === 1 ? .82 : 1.3; }
+  get gate() { if (this.state === 'faint') return DAZE_MUL; const n = this.aliveN; return n >= 4 ? .38 : n === 3 ? .42 : n === 2 ? .62 : n === 1 ? .82 : 1.3; }
   hurt(dmg, src, o) {
     if (this.unseen && src === World.teus) src.beamT = 0; // 포탑 광선이 위치를 알려 주지 않게
     if (this.invul) return;
@@ -533,10 +538,26 @@ class Oculus extends Enemy {
   onEyeBroken(e) {
     const left = this.eyes.filter(x => !x.broken && !x.dead).length;
     this.aliveN = left;
-    this.alerts.push({ x: e.cx, y: e.cy - 20, t: 0, text: left ? `방벽 약화 (카메라 ${left}대)` : '노출!', col: left ? '#c9c3ff' : '#ffd27a' });
+    const daze = !left && this.canDaze(); // 전멸 엣지 + 쿨다운 지남
+    this.alerts.push(daze ? { x: this.cx, y: this.y - 10, t: 0, text: '빈사!', col: '#ffd27a' } : { x: e.cx, y: e.cy - 20, t: 0, text: left ? `방벽 약화 (카메라 ${left}대)` : '노출!', col: left ? '#c9c3ff' : '#ffd27a' });
     if (!left && !this.exposedSaid) { this.exposedSaid = true; UI.bubble(this, '…내 눈을, 감히.', 2.2); }
-    if (!left) { UI.flash('#ffd27a', .2); sfx('clear'); }
+    if (!left) { UI.flash('#ffd27a', .2); sfx('clear'); if (daze) this.startDaze(); }
   }
+  canDaze() { return this.active && !this.down && this.dazeCD <= 0 && this.state !== 'faint'; }
+  // 빈사: 진행 중이던 패턴을 안전하게 끊고 쓰러져 떤다 (이미 소환된 창 · 케르베로스 · 유령 · 스틱스는 그대로 남는다)
+  startDaze() {
+    this.dazeCD = DAZE_CD;
+    if (this.state === 'sinkDown' || this.state === 'sinkMove') this.place(this.dest ?? this.cx); // 그림자 이동 중이면 먼저 착지
+    this.dest = null; this.spawnedG = false; this.fired = false; this.wait = null; this.rerunPath = null; this.lanceQ = [];
+    this.charge = false; this.staff = 0; this.alpha = 1; this.vx = 0; this.revealT = 0; this.veil = 1;
+    for (const d of this.decoys) d.fading = true; // 분신은 사라진다
+    this.setState('faint'); this.facePlayer();
+    World.shake(3, .15);
+    Particles.burst(this.cx, this.cy - 10, 14, { color: '#ffd27a', glow: true, max: 260 });
+    if (!this.dazeSaid) { this.dazeSaid = true; UI.bubble(World.teus, '카메라가 전부 꺼져서 쓰러졌어! 카메라가 돌아오기 전에 몰아쳐!', 3.4); }
+  }
+  // 빈사 종료: quiet = 카메라 복구 비프음이 이미 났거나 페이즈 전환 연출이 있을 때
+  endDaze(quiet) { if (this.state !== 'faint') return; if (!quiet) sfx('beep'); this.recover(.8); }
   // 관측 완료: 프로메의 현재 위치에 그림자 창 (반복할수록 늘어난다)
   triggerLock() {
     this.locks++; this.lockCD = this.phase2 ? 4 : 4.8; this.watch = .4;
@@ -574,7 +595,7 @@ class Oculus extends Enemy {
 
   onHurt() {
     if (!this.phase2 && this.hp <= this.maxHp / 2 && this.hp > 0) {
-      this.phase2 = true; this.revealT = 2.5; this.veil = 1;
+      this.phase2 = true; this.revealT = 2.5; this.veil = 1; this.endDaze(true); // 전환이 빈사보다 우선
       UI.flash('#2a1f6a', .5); sfx('blink'); World.shake(6, .3);
       for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; Particles.add({ x: this.cx, y: this.cy, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, life: .6, size: 5, color: VIO, glow: true }); }
       UI.bubble(this, '…나는 처음부터 다 보고 있었다.', 2.5);
@@ -631,7 +652,7 @@ class Oculus extends Enemy {
     Entity.prototype.update.call(this, dt);
     const p = World.player, a = this.arena, sp = this.sp;
     this.invul = !this.active || this.down || this.alpha < .4;
-    this.st += dt;
+    this.st += dt; this.dazeCD = Math.max(0, this.dazeCD - dt);
     if (this.active && !this.spawned) { this.spawned = true; this.spawnEyes(3); if (p) this.known = { x: p.cx, y: p.cy, t: 0 }; this.st = 0; this.revealT = .8; }
     this.updateSight(dt);
     this.decoys = this.decoys.filter(d => !d.dead);
@@ -744,6 +765,13 @@ class Oculus extends Enemy {
         }
         if (this.st > 1.1) { this.spawnedG = false; this.recover(.9); }
         break;
+      case 'faint': { // 빈사: 공격 없이 쓰러져 있다. 카메라가 하나라도 복구되면 즉시, 아니면 시간이 다 되면 종료
+        this.vx = lerp(this.vx, 0, .2); this.facePlayer(); this.charge = false; this.staff = 0; this.alpha = 1;
+        if (Math.random() < dt * 18) Particles.add({ x: this.cx + rand(-14, 14), y: this.cy + rand(-40, 8), vx: rand(-60, 60), vy: -rand(20, 110), g: 400, life: .4, size: 2, color: '#ffd27a' });
+        if (this.eyes.some(e => !e.broken && !e.dead)) this.endDaze(true);
+        else if (this.st > (this.phase2 ? DAZE_DUR_P2 : DAZE_DUR_P1)) this.endDaze(false);
+        break;
+      }
       case 'recover':
         this.vx = lerp(this.vx, 0, .2); this.facePlayer(); this.charge = false;
         if (this.st > this.recDur) this.toGap();
@@ -755,7 +783,7 @@ class Oculus extends Enemy {
 
     // 2페이즈: 조명이 꺼지고 카메라 불빛만 남는다
     if (this.phase2 && !this.down) {
-      const target = this.state === 'blackout' ? .97 : .85;
+      const target = this.state === 'blackout' ? .97 : this.state === 'faint' ? DAZE_DARK : .85;
       World.dark = lerp(World.dark || 0, target, 1 - Math.pow(.05, dt));
       const L = [];
       for (const e of this.eyes) {
@@ -800,7 +828,7 @@ class Oculus extends Enemy {
       const bw = 300, bx = cam.x + W / 2 - bw / 2, by = cam.y + 74;
       c.save(); c.fillStyle = 'rgba(0,0,0,.5)'; rrect(c, bx - 8, by - 16, bw + 16, 34, 8); c.fill();
       c.font = font(12, true); c.textAlign = 'left'; c.fillStyle = '#d9d6e8';
-      c.fillText(this.aliveN > 0 ? `감시 방벽 · 카메라 ${this.aliveN}대 (받는 피해 ×${this.gate.toFixed(2)})` : '노출! (받는 피해 ×1.3)', bx, by - 3);
+      c.fillText(this.aliveN > 0 ? `감시 방벽 · 카메라 ${this.aliveN}대 (받는 피해 ×${this.gate.toFixed(2)})` : this.state === 'faint' ? `빈사! (받는 피해 ×${DAZE_MUL})` : '노출! (받는 피해 ×1.3)', bx, by - 3);
       c.fillStyle = 'rgba(40,30,90,.8)'; rrect(c, bx, by + 3, bw, 8, 4); c.fill();
       c.fillStyle = w > .7 ? '#ff4d6a' : w > .3 ? '#ffb347' : '#a99bff'; rrect(c, bx, by + 3, Math.max(8, bw * w), 8, 4); c.fill();
       c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(bx + bw * .25, by + 1); c.lineTo(bx + bw * .25, by + 13); c.stroke();
@@ -833,7 +861,7 @@ class Oculus extends Enemy {
       return;
     }
     if (shown > .3) drawShadow(c, this.cx, this.feet, 24);
-    const st = { t: this.t, alpha: shown, staff: this.staff, charge: this.charge, flash: this.flashT > 0, down: this.down, dim: this.dimRim };
+    const st = { t: this.t, alpha: shown, staff: this.staff, charge: this.charge, flash: this.flashT > 0, down: this.down, faint: this.state === 'faint', dim: this.dimRim };
     if (this.down) { c.save(); c.translate(0, 10); drawOculus(c, this.cx, this.feet, this.face, st); c.restore(); }
     else drawOculus(c, this.cx, this.feet, this.face, st);
   }
@@ -968,7 +996,7 @@ THEMES.underground = {
 // ----- 등록 -----
 BOSSES.oculus = {
   id: 'oculus', order: 4, name: '오큘러스', title: '데미우르고스 오큘러스', ref: '하데스', place: '나디르 지하',
-  desc: '감시 카메라의 주인. 불빛 밖에선 모습이 사라지고, 오래 비치면 그림자 창이 솟는다. 카메라를 부숴 방벽을 걷어라. 케르베로스를 부린다.',
+  desc: '감시 카메라의 주인. 불빛 밖에선 모습이 사라지고, 오래 비치면 그림자 창이 솟는다. 카메라를 부숴 방벽을 걷어라. 카메라를 전부 부수면 빈사 상태가 되어 잠시 공격을 멈추고 피해를 ×1.6으로 받는다. 케르베로스를 부린다.',
   stars: 4, theme: 'underground', music: 'boss', spawnX: 1150, color: '#7a7dff',
   cls: () => Oculus,
   portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s * .8, s * .8); drawOculus(c, 0, 0, -1, { t: G.t, portrait: true }); c.restore(); }, // 카드 높이에 맞춰 약간 줄여 그린다

@@ -59,11 +59,13 @@ class Entity {
 // ----- 플레이어 (프로메) -----
 // 엎드리기: 지상에서 ↓ 를 누르고 있으면 몸이 낮아진다 (낮은 높이의 틈을 지나는 공격을 피한다)
 const PLAYER_H = 62, CROUCH_H = 34;
+const PLAYER_MAX_HP = 15;   // 프로메 최대 체력 (기존 10 → 15, QA 결과 반영)
+const BOSS_DMG_MULT = 1.5;  // 보스전(battle · bossrush)에서 프로메가 주는 피해 배율 (기존 1.0)
 class Player extends Entity {
   constructor(x, y) {
     super(x, y, 24, PLAYER_H);
     this.crouch = false; this.crK = 0;
-    this.ctrl = true; this.hp = 10; this.maxHp = 10;
+    this.ctrl = true; this.hp = PLAYER_MAX_HP; this.maxHp = PLAYER_MAX_HP;
     this.jumpsUsed = 0; this.glide = false; this.glideArmed = false;
     this.dashT = 0; this.dashCD = 0; this.airDash = 1;
     this.atk = null; this.comboWin = 0; this.comboStep = 0;
@@ -84,7 +86,7 @@ class Player extends Entity {
     this.y = r.y; this.h = PLAYER_H; this.crouch = false;
   }
   get canDouble() { return !!(G.flags && G.flags.boots) || World.mode === 'bossrush'; } // 부츠 업그레이드(훈련장) 이후 상시
-  dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
+  dmgMult() { return (World.mode === 'battle' || World.mode === 'bossrush' ? BOSS_DMG_MULT : 1) * (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
   cdMult() { return Mods.has('gaze') ? .6 : 1; }
   heal(n, col = '#6dff9a') { if (this.hp >= this.maxHp) return; this.hp = Math.min(this.maxHp, this.hp + n); sfx('pickup'); for (let i = 0; i < 10; i++) Particles.add({ x: this.cx + rand(-14, 14), y: this.cy + rand(-20, 20), vy: -rand(40, 100), life: .7, size: 4, color: col, glow: true }); }
   // 공격 적중 시 모듈 효과
@@ -358,6 +360,7 @@ class Player extends Entity {
       this.hp = Math.max(G.hpFloor ? this.maxHp * .1 : 0, this.hp - dmg); // Shift+P 로 켠 경우에만 체력이 10% 밑으로 내려가지 않음
       if (this.hp <= 0 && !this.downed) { this.downed = true; this.ctrl = false; this.vx = 0; World.onPlayerDown && World.onPlayerDown(); }
     }
+    if (World.boss && World.boss.onPlayerHurt) World.boss.onPlayerHurt(dmg, from); // 보스 피격 카운터 훅 (로나스 분노 게이지 등)
     return true;
   }
   draw(c) {
