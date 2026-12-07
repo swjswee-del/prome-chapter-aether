@@ -105,7 +105,7 @@
     }
     drawAnvil(c, x, y) {
       c.save(); c.translate(x, y);
-      c.fillStyle = '#2a2d34'; c.beginPath(); c.moveTo(-32, -18); c.lineTo(26, -18); c.lineTo(46, -10); c.lineTo(26, -5); c.lineTo(16, -5); c.lineTo(22, 14); c.lineTo(-22, 14); c.lineTo(-14, -5); c.lineTo(-32, -5); c.closePath(); c.fill();
+      shaded(c, c2 => { c2.moveTo(-32, -18); c2.lineTo(26, -18); c2.lineTo(46, -10); c2.lineTo(26, -5); c2.lineTo(16, -5); c2.lineTo(22, 14); c2.lineTo(-22, 14); c2.lineTo(-14, -5); c2.lineTo(-32, -5); c2.closePath(); }, '#3a3e46', [-32, -18, 46, 14]);
       c.fillStyle = '#d4af37'; c.fillRect(-32, -20, 58, 4); c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(-28, -16, 50, 3);
       c.strokeStyle = '#ff6a4d'; c.lineWidth = 2; c.beginPath(); c.moveTo(-12, 4); c.lineTo(12, 4); c.stroke();
       c.restore();
@@ -144,79 +144,213 @@
       c.restore();
     }
   }
-  // 판도라의 항아리 (피토스): 2페이즈에 뚜껑이 열리며 불씨가 새어 나온다
+  // ===== 공용 그리기 도구: 부드러운 남색 외곽선 + 3톤 셀 셰이딩 (왼쪽 위 광원) =====
+  const OUT = 'rgba(28,31,51,.62)';
+  // 경로를 닫아 두는 둥근 사각형 (beginPath 하지 않음)
+  function rr(c, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  // path(c): 경로만 만든다. 바탕색 → 왼쪽 위 하이라이트 + 오른쪽 아래 그늘 → 외곽선
+  function shaded(c, path, base, bb, o = {}) {
+    c.beginPath(); path(c); c.fillStyle = base; c.fill();
+    if (o.shade !== false) {
+      c.save(); c.clip();
+      const [x0, y0, x1, y1] = bb, g = c.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, o.hi || 'rgba(255,240,220,.15)'); g.addColorStop(.42, 'rgba(255,255,255,0)'); g.addColorStop(.6, 'rgba(0,0,0,0)'); g.addColorStop(1, o.sh || 'rgba(24,8,28,.32)');
+      c.fillStyle = g; c.fillRect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6); c.restore();
+    }
+    if (o.line !== false) { c.beginPath(); path(c); c.strokeStyle = o.ol || OUT; c.lineWidth = o.lw || 1.3; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke(); }
+  }
+  const stroke = (c, col, w, fn) => { c.beginPath(); fn(c); c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(); };
+
+  // ----- 판도라의 항아리 (피토스): 2페이즈에 뚜껑이 열리며 불씨가 새어 나온다 -----
   function drawJar(c, x, y, open, t) {
     c.save(); c.translate(x, y);
-    const g = c.createLinearGradient(-30, 0, 30, 0); g.addColorStop(0, '#5a311e'); g.addColorStop(.5, '#b06a3c'); g.addColorStop(1, '#4a2818');
-    c.fillStyle = g; c.beginPath(); c.moveTo(-15, -54); c.quadraticCurveTo(-38, -34, -27, -8); c.lineTo(-19, 0); c.lineTo(19, 0); c.lineTo(27, -8); c.quadraticCurveTo(38, -34, 15, -54); c.closePath(); c.fill();
-    c.fillStyle = '#d4af37'; c.fillRect(-30, -32, 60, 3); c.fillRect(-22, -14, 44, 2);
-    c.strokeStyle = '#d4af37'; c.lineWidth = 1.2; for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(i * 9 - 4, -26); c.lineTo(i * 9, -20); c.lineTo(i * 9 + 4, -26); c.stroke(); }
-    c.fillStyle = '#7a4527'; c.fillRect(-13, -64, 26, 11);
+    c.fillStyle = 'rgba(0,0,0,.28)'; ell(c, 0, -1, 30, 5); c.fill();
+    if (open) { const gl = c.createRadialGradient(0, -68, 2, 0, -68, 42); gl.addColorStop(0, 'rgba(255,200,110,.5)'); gl.addColorStop(1, 'rgba(255,100,50,0)'); c.fillStyle = gl; c.fillRect(-44, -112, 88, 84); }
+    // 몸통
+    shaded(c, c2 => { c2.moveTo(-14, -54); c2.quadraticCurveTo(-40, -34, -28, -8); c2.lineTo(-20, 0); c2.lineTo(20, 0); c2.lineTo(28, -8); c2.quadraticCurveTo(40, -34, 14, -54); c2.closePath(); }, '#b8693a', [-36, -56, 36, 2], { hi: 'rgba(255,225,170,.38)', sh: 'rgba(40,10,10,.5)' });
+    // 금 띠 + 그리스식 문양
+    c.fillStyle = '#e0b84a'; c.fillRect(-31, -33, 62, 4); c.fillRect(-23, -15, 46, 3);
+    c.strokeStyle = '#e8c868'; c.lineWidth = 1.3; for (let i = -3; i <= 3; i++) { c.beginPath(); c.moveTo(i * 8 - 3.5, -27); c.lineTo(i * 8, -21); c.lineTo(i * 8 + 3.5, -27); c.stroke(); }
+    c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-24, -38); c.quadraticCurveTo(-30, -24, -23, -12); c.stroke();
+    // 손잡이 + 목
+    stroke(c, OUT, 4.4, c2 => { c2.moveTo(-31, -40); c2.quadraticCurveTo(-46, -34, -30, -20); }); stroke(c, '#a05a30', 2.6, c2 => { c2.moveTo(-31, -40); c2.quadraticCurveTo(-46, -34, -30, -20); });
+    stroke(c, OUT, 4.4, c2 => { c2.moveTo(31, -40); c2.quadraticCurveTo(46, -34, 30, -20); }); stroke(c, '#a05a30', 2.6, c2 => { c2.moveTo(31, -40); c2.quadraticCurveTo(46, -34, 30, -20); });
+    shaded(c, c2 => rr(c2, -13, -66, 26, 13, 4), '#8a4e2a', [-13, -66, 13, -53]);
     if (open) {
-      const gl = c.createRadialGradient(0, -66, 2, 0, -66, 34); gl.addColorStop(0, 'rgba(255,190,100,.8)'); gl.addColorStop(1, 'rgba(255,100,50,0)');
-      c.fillStyle = gl; c.fillRect(-36, -100, 72, 70);
-      c.fillStyle = '#b06a3c'; c.save(); c.translate(24, -70); c.rotate(.9); ell(c, 0, 0, 15, 4.5); c.fill(); c.restore();
-    } else { c.fillStyle = '#b06a3c'; ell(c, 0, -64, 15, 5); c.fill(); c.fillStyle = '#d4af37'; ell(c, 0, -66, 4, 2); c.fill(); }
+      c.save(); c.translate(26, -72); c.rotate(.9 + Math.sin(t * 3) * .05); shaded(c, c2 => { c2.ellipse(0, 0, 16, 5, 0, 0, Math.PI * 2); }, '#c07a42', [-16, -5, 16, 5]); c.restore();
+      for (let i = 0; i < 3; i++) { const k = (t * .8 + i / 3) % 1; c.globalAlpha = 1 - k; c.fillStyle = i % 2 ? '#ffd27a' : '#ff8a4d'; ell(c, Math.sin(t * 3 + i * 2) * 8, -70 - k * 40, 2.2, 2.2); c.fill(); c.globalAlpha = 1; }
+    } else { shaded(c, c2 => { c2.ellipse(0, -66, 15, 5, 0, 0, Math.PI * 2); }, '#c07a42', [-15, -71, 15, -61]); c.fillStyle = '#e0b84a'; ell(c, 0, -67, 4, 2); c.fill(); }
     c.restore();
   }
 
   // ----- 이페스 그리기 (발밑 중앙 기준) -----
+  // 지켜야 할 기하: 의수 피벗 (10,-40), 렌치 고리 중심 = 피벗에서 회전각 ang 방향으로 46 (에너지선 시작점 tip 과 일치)
   function drawIfes(c, x, y, face, st = {}) {
-    const t = st.t || 0;
+    const t = st.t || 0, g = st.gesture || 0, lc = st.linkColor || '#ff8a4d', down = !!st.down;
+    const br = down ? 0 : Math.sin(t * 2.2) * .7, sway = Math.sin(t * 2) * 1.6;
     c.save(); c.translate(x, y);
     if (st.flash) c.filter = 'brightness(2.2)';
     c.scale(face, 1);
-    if (st.down) { c.translate(0, 10); c.rotate(-.18); }
-    // 로브 자락 (금테)
-    c.fillStyle = '#3a1f2a';
-    c.beginPath(); c.moveTo(-13, -44); c.lineTo(-17, -2); c.lineTo(15, -2); c.lineTo(12, -44); c.closePath(); c.fill();
-    c.fillStyle = '#d4af37'; c.fillRect(-17, -6, 32, 3);
-    // 다리
-    c.strokeStyle = '#2a2224'; c.lineWidth = 5; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(-4, -10); c.lineTo(-5, -1); c.moveTo(5, -10); c.lineTo(6, -1); c.stroke();
-    // 가죽 앞치마
-    c.fillStyle = '#7a4a2a'; rrect(c, -9, -40, 18, 34, 4); c.fill();
-    c.strokeStyle = '#4e2e18'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-9, -24); c.lineTo(9, -24); c.stroke();
-    c.fillStyle = '#c9a24b'; c.fillRect(-2, -34, 4, 4);
-    // 다리 보조기 (절뚝이는 신의 상징)
-    c.strokeStyle = '#d4af37'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-6.5, -14); c.lineTo(-6.5, -2); c.moveTo(-2.5, -14); c.lineTo(-2.5, -2); c.moveTo(-7, -8); c.lineTo(-2, -8); c.stroke();
-    // 왼팔 (살) + 황금 지팡이
-    c.strokeStyle = '#3a1f2a'; c.lineWidth = 5;
-    c.beginPath(); c.moveTo(-10, -40); c.lineTo(-14, -26); c.stroke();
-    c.strokeStyle = '#d4af37'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(-14, -27); c.lineTo(-20, -1); c.moveTo(-14, -27); c.quadraticCurveTo(-18, -34, -10, -31); c.stroke();
-    // 기계 의수 + 렌치형 컨트롤러
-    const g = st.gesture || 0;
+    if (down) { c.translate(0, 10); c.rotate(-.18); }
+    // 화로 불빛이 만드는 아래쪽 따뜻한 림라이트용 바닥 그림자
+    c.fillStyle = 'rgba(0,0,0,.25)'; ell(c, -2, -1, 20, 3.5); c.fill();
+    // 등에 멘 대장장이 망치 (뒤)
+    c.save(); c.translate(-9, -42 + br); c.rotate(-.55);
+    stroke(c, OUT, 4.2, c2 => { c2.moveTo(0, 0); c2.lineTo(0, -22); }); stroke(c, '#8a5a34', 2.4, c2 => { c2.moveTo(0, 0); c2.lineTo(0, -22); });
+    shaded(c, c2 => rr(c2, -6, -30, 12, 9, 2), '#7c828e', [-6, -30, 6, -21]); c.fillStyle = '#e0b84a'; c.fillRect(-6, -27, 12, 2); c.restore();
+    // 로브 자락 (포도주색 + 금테 + 접힘)
+    shaded(c, c2 => { c2.moveTo(-13, -46 + br); c2.lineTo(-20 + sway, -2); c2.quadraticCurveTo(-2, 1, 16 + sway * .5, -2); c2.lineTo(13, -46 + br); c2.closePath(); }, '#5a1f33', [-20, -46, 16, 0]);
+    stroke(c, 'rgba(24,6,24,.45)', 1.2, c2 => { c2.moveTo(-4, -30); c2.lineTo(-7 + sway * .4, -4); c2.moveTo(5, -30); c2.lineTo(7 + sway * .3, -4); });
+    c.fillStyle = '#e0b84a'; c.beginPath(); c.moveTo(-20 + sway, -6); c.lineTo(16 + sway * .5, -6); c.lineTo(16 + sway * .5, -3); c.lineTo(-20 + sway, -3); c.fill();
+    c.fillStyle = '#fff2b8'; for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(i * 7 - 1 + sway * .2, -4.5); c.lineTo(i * 7 + 1 + sway * .2, -4.5); c.lineTo(i * 7 + sway * .2, -3.2); c.fill(); }
+    // 다리: 보조기를 찬 왼다리 + 장화
+    shaded(c, c2 => rr(c2, -8, -16, 6, 15, 2.5), '#3a2a30', [-8, -16, -2, -1]); shaded(c, c2 => rr(c2, 2, -16, 6, 15, 2.5), '#3a2a30', [2, -16, 8, -1]);
+    shaded(c, c2 => rr(c2, -9.5, -4, 9, 5, 2), '#2a1c20', [-9.5, -4, -0.5, 1]); shaded(c, c2 => rr(c2, 1.5, -4, 10, 5, 2), '#2a1c20', [1.5, -4, 11.5, 1]);
+    c.fillStyle = '#9aa0aa'; c.fillRect(-9.5, -2, 4, 2); c.fillRect(7.5, -2, 4, 2);
+    stroke(c, '#e0b84a', 1.5, c2 => { c2.moveTo(-9, -15); c2.lineTo(-9, -3); c2.moveTo(-1.5, -15); c2.lineTo(-1.5, -3); c2.moveTo(-9, -9); c2.lineTo(-1.5, -9); });
+    c.fillStyle = '#ff9a5a'; c.shadowColor = '#ff7a3c'; c.shadowBlur = 6; c.beginPath(); c.arc(-5.2, -9, 1.7, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    // 외투 + 가죽 앞치마 (리벳 · 주머니 · 그을음)
+    const ty = br * .5;
+    shaded(c, c2 => rr(c2, -12, -48 + ty, 24, 40, 5), '#6a2638', [-12, -48, 12, -8]);
+    shaded(c, c2 => { c2.moveTo(-8, -41 + ty); c2.lineTo(8, -41 + ty); c2.lineTo(9, -9); c2.lineTo(-9, -9); c2.closePath(); }, '#9a6538', [-9, -41, 9, -9], { hi: 'rgba(255,225,170,.3)' });
+    c.fillStyle = '#3b2a22'; c.fillRect(-9.5, -23 + ty, 19, 3.5); c.fillStyle = '#e0b84a'; rrect(c, -3, -24 + ty, 6, 5.5, 1.5); c.fill();
+    c.fillStyle = '#6a3a1c'; c.beginPath(); c.moveTo(-1.6, -22.5 + ty); c.lineTo(1.6, -22.5 + ty); c.lineTo(1.6, -21 + ty); c.lineTo(-1.6, -21 + ty); c.fill();
+    shaded(c, c2 => rr(c2, -7, -19, 14, 9, 2), '#80532d', [-7, -19, 7, -10], { hi: 'rgba(255,230,180,.2)' });
+    stroke(c, '#9aa0aa', 1.8, c2 => { c2.moveTo(-3, -19); c2.lineTo(-3, -25); }); stroke(c, '#c9ced6', 1.8, c2 => { c2.moveTo(2, -19); c2.lineTo(3.5, -26); });
+    c.fillStyle = '#d4a94a'; for (const [rx, ry] of [[-6.5, -39], [6.5, -39], [-6.5, -12], [6.5, -12]]) { c.beginPath(); c.arc(rx, ry + ty, .9, 0, Math.PI * 2); c.fill(); }
+    c.fillStyle = 'rgba(30,12,10,.35)'; ell(c, 4, -32 + ty, 3.2, 2); c.fill(); ell(c, -4, -16, 2.2, 1.4); c.fill();
+    // 가슴 모루 엠블럼
+    c.fillStyle = '#e0b84a'; c.beginPath(); c.moveTo(-3.5, -36 + ty); c.lineTo(3.5, -36 + ty); c.lineTo(4.5, -34 + ty); c.lineTo(1.5, -33 + ty); c.lineTo(1, -30.5 + ty); c.lineTo(-1, -30.5 + ty); c.lineTo(-1.5, -33 + ty); c.lineTo(-4.5, -34 + ty); c.fill();
+    // 왼팔(살): 걷어 올린 소매 + 장갑, 황금 지팡이
+    shaded(c, c2 => { c2.moveTo(-11, -45 + ty); c2.lineTo(-16, -33); c2.lineTo(-12, -30); c2.lineTo(-7, -42 + ty); c2.closePath(); }, '#6a2638', [-16, -45, -7, -30]);
+    shaded(c, c2 => rr(c2, -17, -33, 6.5, 8, 2.5), PAL.skin, [-17, -33, -10, -25], { hi: 'rgba(255,255,255,.3)', sh: 'rgba(120,50,30,.4)' });
+    shaded(c, c2 => rr(c2, -18.5, -27, 8.5, 6, 3), '#4a3228', [-18.5, -27, -10, -21]);
+    stroke(c, OUT, 4.2, c2 => { c2.moveTo(-14.5, -24); c2.lineTo(-22, -1); }); stroke(c, '#e0b84a', 2.4, c2 => { c2.moveTo(-14.5, -24); c2.lineTo(-22, -1); });
+    stroke(c, OUT, 4.2, c2 => { c2.moveTo(-14.5, -24); c2.quadraticCurveTo(-19, -33, -9, -30); }); stroke(c, '#e0b84a', 2.4, c2 => { c2.moveTo(-14.5, -24); c2.quadraticCurveTo(-19, -33, -9, -30); });
+    c.fillStyle = '#ff9a5a'; c.shadowColor = '#ff7a3c'; c.shadowBlur = 6; c.beginPath(); c.arc(-9.2, -30, 1.8, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    c.fillStyle = '#7c6a30'; c.fillRect(-24, -2, 4, 2);
+    // 오른쪽 기계 의수 + 렌치 컨트롤러 (피벗 (10,-40))
+    shaded(c, c2 => { c2.moveTo(2, -50 + ty); c2.quadraticCurveTo(10, -53 + ty, 16, -46 + ty); c2.lineTo(14, -40 + ty); c2.lineTo(4, -41 + ty); c2.closePath(); }, '#8d94a1', [2, -53, 16, -40], { hi: 'rgba(255,255,255,.4)' });
+    c.fillStyle = '#e0b84a'; c.fillRect(4, -47 + ty, 11, 2); c.fillStyle = '#5a5f6a'; ell(c, 9, -44 + ty, 2.4, 2.4); c.fill();
     const ang = lerp(.6, -1.25, g) + Math.sin(t * 2) * .04;
     c.save(); c.translate(10, -40); c.rotate(ang);
-    c.fillStyle = '#8a8f98'; rrect(c, -3, -3, 16, 6, 3); c.fill();
-    c.fillStyle = '#5a5f68'; c.beginPath(); c.arc(0, 0, 4, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#a7adb7'; rrect(c, 13, -3, 12, 6, 3); c.fill();
-    c.fillStyle = '#ff6a4d'; c.fillRect(6, -1, 4, 2);
-    // 렌치
-    c.strokeStyle = '#6b6f78'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(24, 0); c.lineTo(42, 0); c.stroke();
-    c.strokeStyle = '#9aa0aa'; c.lineWidth = 3;
-    c.beginPath(); c.arc(46, 0, 6, .9, Math.PI * 2 - .9); c.stroke();
-    c.fillStyle = st.linkColor || '#ff6a4d'; c.shadowColor = c.fillStyle; c.shadowBlur = 12 + g * 10;
-    c.beginPath(); c.arc(46, 0, 2.8, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    // 팔꿈치 톱니 + 관절 불빛
+    c.fillStyle = '#5a5f6a'; c.beginPath(); c.arc(0, 0, 5.4, 0, Math.PI * 2); c.fill(); c.strokeStyle = OUT; c.lineWidth = 1.5; c.stroke();
+    c.save(); c.rotate(t * 1.6); c.fillStyle = '#9aa0aa'; for (let i = 0; i < 6; i++) { c.rotate(Math.PI / 3); c.fillRect(-1.1, -5.4, 2.2, 2.6); } c.restore();
+    c.fillStyle = lc; c.shadowColor = lc; c.shadowBlur = 8 + g * 8; c.beginPath(); c.arc(0, 0, 2, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    // 팔뚝 피스톤
+    shaded(c, c2 => rr(c2, 3, -4, 15, 8, 3), '#a0a7b4', [3, -4, 18, 4], { hi: 'rgba(255,255,255,.45)' });
+    c.fillStyle = '#e0b84a'; c.fillRect(8, -4, 2.2, 8); c.fillStyle = '#6b707c'; c.fillRect(12.5, -2, 5, 4);
+    stroke(c, '#c9ced6', 1.6, c2 => { c2.moveTo(4, -5.5); c2.lineTo(16, -5.5); });
+    // 손: 집게
+    shaded(c, c2 => { c2.moveTo(17, -5); c2.lineTo(26, -4); c2.lineTo(27, -1.5); c2.lineTo(21, 0); c2.lineTo(27, 1.5); c2.lineTo(26, 4); c2.lineTo(17, 5); c2.closePath(); }, '#7c828e', [17, -5, 27, 5]);
+    // 렌치 자루 (금 띠)
+    stroke(c, OUT, 5, c2 => { c2.moveTo(24, 0); c2.lineTo(41, 0); }); stroke(c, '#8a909c', 3.2, c2 => { c2.moveTo(24, 0); c2.lineTo(41, 0); });
+    c.fillStyle = '#e0b84a'; c.fillRect(29, -2, 2.4, 4); c.fillRect(35, -2, 2.4, 4); stroke(c, 'rgba(255,255,255,.5)', 1, c2 => { c2.moveTo(25, -1.1); c2.lineTo(40, -1.1); });
+    // 렌치 머리 (벌어진 턱) + 핵
+    stroke(c, OUT, 7.4, c2 => c2.arc(46, 0, 6.4, .9, Math.PI * 2 - .9)); stroke(c, '#b8bfca', 4.6, c2 => c2.arc(46, 0, 6.4, .9, Math.PI * 2 - .9));
+    c.fillStyle = lc; c.shadowColor = lc; c.shadowBlur = 12 + g * 12; c.beginPath(); c.arc(46, 0, 3, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(45.2, -.8, 1, 0, Math.PI * 2); c.fill();
+    if (g > .45) { c.globalCompositeOperation = 'lighter'; for (let i = 0; i < 3; i++) { const a = t * 9 + i * 2.1; c.fillStyle = lc; c.globalAlpha = .7; c.beginPath(); c.arc(46 + Math.cos(a) * 9, Math.sin(a) * 9, 1.4, 0, Math.PI * 2); c.fill(); } c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
     c.restore();
-    // 머리
-    const hy = -56;
-    c.fillStyle = PAL.skin; ell(c, 0, hy, 13, 13); c.fill();
-    // 헝클어진 검붉은 머리
-    c.fillStyle = '#6e1f24';
-    c.beginPath(); c.moveTo(-15, hy + 2);
-    const spikes = [[-17, hy - 12], [-10, hy - 22], [-4, hy - 14], [2, hy - 25], [7, hy - 15], [14, hy - 21], [16, hy - 6]];
-    for (const [sx, sy] of spikes) c.lineTo(sx, sy + Math.sin(t * 3 + sx) * 1.2);
-    c.lineTo(15, hy + 2); c.lineTo(10, hy - 6); c.lineTo(-10, hy - 6); c.closePath(); c.fill();
-    c.beginPath(); c.moveTo(-14, hy); c.lineTo(-19, hy + 12); c.lineTo(-10, hy + 4); c.fill();
-    // 고글
-    c.fillStyle = '#3b2b22'; c.fillRect(-14, hy - 4, 28, 5);
-    c.fillStyle = '#ffb36a'; c.shadowColor = '#ff8a4d'; c.shadowBlur = 8;
-    ell(c, 3, hy - 1.5, 4.5, 3.6); c.fill(); ell(c, 10, hy - 1.5, 3.5, 3.2); c.fill(); c.shadowBlur = 0;
-    c.fillStyle = 'rgba(255,255,255,.7)'; c.fillRect(1, hy - 3, 2, 1.5);
-    // 입 (호기심 가득한 미소)
-    c.strokeStyle = PAL.eye; c.lineWidth = 1.3;
-    c.beginPath(); if (st.down) { c.moveTo(4, hy + 7); c.lineTo(9, hy + 7); } else c.arc(6, hy + 5, 3, .2, Math.PI - .4); c.stroke();
+    // ----- 머리 (큰 머리 · 고글 속 큰 눈) -----
+    const hy = -63 + br * .6, hx = 1 + (down ? -2 : 0);
+    // 뒤쪽 헝클어진 머리 덩어리
+    const hairBase = '#7a1f2c', hairHi = '#c8483c', wob = Math.sin(t * 3) * 1.2;
+    shaded(c, c2 => { c2.moveTo(hx - 17, hy + 2); c2.lineTo(hx - 24, hy - 9 + wob); c2.lineTo(hx - 15, hy - 14); c2.lineTo(hx - 19, hy - 26 + wob); c2.lineTo(hx - 8, hy - 21); c2.lineTo(hx - 6, hy - 33 + wob); c2.lineTo(hx + 2, hy - 22); c2.lineTo(hx + 9, hy - 29 + wob); c2.lineTo(hx + 12, hy - 17); c2.lineTo(hx + 20, hy - 18 + wob); c2.lineTo(hx + 17, hy - 5); c2.lineTo(hx + 16, hy + 6); c2.lineTo(hx - 4, hy + 12); c2.closePath(); }, hairBase, [hx - 24, hy - 33, hx + 20, hy + 12], { hi: 'rgba(255,170,120,.28)', sh: 'rgba(20,4,14,.5)' });
+    // 얼굴
+    shaded(c, c2 => { c2.ellipse(hx + .5, hy + 1, 14.4, 14.2, 0, 0, Math.PI * 2); }, PAL.skin, [hx - 15, hy - 14, hx + 15, hy + 15], { hi: 'rgba(255,255,255,.32)', sh: 'rgba(150,70,50,.45)' });
+    // 귀 + 기어 귀걸이
+    shaded(c, c2 => { c2.ellipse(hx - 13.5, hy + 3, 3.2, 4.2, 0, 0, Math.PI * 2); }, PAL.skinS, [hx - 17, hy - 1, hx - 10, hy + 8], { shade: false });
+    c.fillStyle = '#e0b84a'; c.beginPath(); c.arc(hx - 13.5, hy + 8.5, 1.6, 0, Math.PI * 2); c.fill();
+    // 볼 · 그을음
+    c.fillStyle = 'rgba(255,120,110,.35)'; ell(c, hx + 8, hy + 7, 3.4, 2); c.fill();
+    c.fillStyle = 'rgba(60,34,30,.4)'; ell(c, hx - 4, hy + 8.5, 3, 1.5); c.fill(); c.fillRect(hx + 10, hy + 9, 2, 1);
+    // 앞머리 (가시 + 하이라이트)
+    shaded(c, c2 => { c2.moveTo(hx - 15, hy - 3); c2.lineTo(hx - 13, hy - 14 + wob * .4); c2.lineTo(hx - 7, hy - 9); c2.lineTo(hx - 4, hy - 19 + wob * .5); c2.lineTo(hx + 2, hy - 10); c2.lineTo(hx + 8, hy - 18 + wob * .5); c2.lineTo(hx + 10, hy - 9); c2.lineTo(hx + 16, hy - 10); c2.lineTo(hx + 14, hy - 4); c2.lineTo(hx - 13, hy - 4); c2.closePath(); }, hairBase, [hx - 15, hy - 19, hx + 16, hy - 3], { hi: 'rgba(255,170,120,.3)', sh: 'rgba(20,4,14,.45)' });
+    stroke(c, hairHi, 1.2, c2 => { c2.moveTo(hx - 11, hy - 12); c2.lineTo(hx - 5, hy - 16); c2.moveTo(hx + 3, hy - 12); c2.lineTo(hx + 7, hy - 15); });
+    // 고글 끈 + 두 개의 고글
+    c.fillStyle = '#3b2a22'; c.fillRect(hx - 15, hy - 6.5, 31, 4.2); c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(hx - 15, hy - 6.5, 31, 1.2);
+    const lens = (ex, ey, r, dir) => {
+      shaded(c, c2 => { c2.arc(ex, ey, r + 1.6, 0, Math.PI * 2); }, '#c99a3b', [ex - r, ey - r, ex + r, ey + r], { hi: 'rgba(255,245,200,.5)', sh: 'rgba(60,30,10,.5)' });
+      const lg = c.createRadialGradient(ex - 1, ey - 1, .5, ex, ey, r); lg.addColorStop(0, '#fff2c8'); lg.addColorStop(.55, '#ffb36a'); lg.addColorStop(1, '#e0762c');
+      c.fillStyle = lg; c.beginPath(); c.arc(ex, ey, r, 0, Math.PI * 2); c.fill();
+      if (down) { stroke(c, '#6a2a1a', 1.4, c2 => { c2.moveTo(ex - 2.5, ey - 2.5); c2.lineTo(ex + 2.5, ey + 2.5); c2.moveTo(ex + 2.5, ey - 2.5); c2.lineTo(ex - 2.5, ey + 2.5); }); }
+      else {
+        const look = Math.sin(t * .8) * .4;
+        c.fillStyle = '#fff'; ell(c, ex + dir * .8 + look, ey + .3, r * .62, r * .7); c.fill();
+        c.fillStyle = g > .4 ? '#d4321c' : '#b8321c'; ell(c, ex + dir * 1.4 + look, ey + .4, r * .38, r * .42); c.fill();
+        c.fillStyle = '#2a0d10'; ell(c, ex + dir * 1.6 + look, ey + .4, r * .2, r * .24); c.fill();
+        c.fillStyle = '#ffffff'; c.beginPath(); c.arc(ex + dir * .2 + look, ey - r * .25, r * .17, 0, Math.PI * 2); c.fill();
+      }
+      c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1.1; c.beginPath(); c.arc(ex, ey, r - 1, 3.7, 4.6); c.stroke();
+    };
+    lens(hx + 6.2, hy - 3.8, 5.4, 1); lens(hx - 4.6, hy - 3.8, 4.7, 1);
+    c.fillStyle = '#c99a3b'; c.fillRect(hx - 0.4, hy - 4.6, 2.2, 1.8);
+    // 눈썹 (제스처 때 치켜올림)
+    stroke(c, '#4a1218', 1.8, c2 => { c2.moveTo(hx + 2.5, hy - 12.5 - g * 2); c2.lineTo(hx + 10, hy - 13.5 - g * 3); c2.moveTo(hx - 9, hy - 12.8 - g * 2); c2.lineTo(hx - 2, hy - 12 - g * 1.5); });
+    // 코 · 입
+    stroke(c, 'rgba(150,70,50,.7)', 1.2, c2 => { c2.moveTo(hx + 3.5, hy + 3.6); c2.lineTo(hx + 5.4, hy + 4.8); c2.lineTo(hx + 3.8, hy + 5.4); });
+    if (down) stroke(c, PAL.eye, 1.4, c2 => { c2.moveTo(hx + 1, hy + 10); c2.lineTo(hx + 7, hy + 9.2); });
+    else if (g > .55) { c.fillStyle = '#5a1620'; ell(c, hx + 4.5, hy + 9, 3.2, 2.5); c.fill(); c.fillStyle = '#ff8a8a'; ell(c, hx + 4.8, hy + 9.8, 1.8, 1); c.fill(); c.strokeStyle = OUT; c.lineWidth = 1; ell(c, hx + 4.5, hy + 9, 3.2, 2.5); c.stroke(); }
+    else { stroke(c, PAL.eye, 1.5, c2 => c2.arc(hx + 4.5, hy + 7.6, 4, .15, Math.PI - .35)); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(hx + 7.6, hy + 9.6); c.lineTo(hx + 8.8, hy + 9.2); c.lineTo(hx + 8.2, hy + 11); c.fill(); }
+    // 머리 윤곽
+    stroke(c, OUT, 1.5, c2 => c2.ellipse(hx + .5, hy + 1, 14.4, 14.2, 0, 0.25, Math.PI * 2 - .25));
+    c.restore(); c.filter = 'none';
+  }
+
+  // ----- 강화 판도라 그리기: 창백한 강판 + 건메탈 관절 + 붉은 바이저, 황금 강화 장식(탈로스) -----
+  // 발밑 중앙 기준, face 방향 (몸 높이 약 74)
+  function drawUnit(c, face, st = {}) {
+    const t = st.t || 0, dead = !!(st.downed || st.off), lc = st.linkColor || null, core = dead ? '#2a2c32' : (lc || '#ff3d4f');
+    const gold = dead ? '#6a5a30' : '#e0b84a', steel = dead ? '#6a707c' : '#d4dae6', steelS = dead ? '#4a4f5a' : '#aab2c0', gun = dead ? '#2a2d34' : '#434955';
+    const walk = st.walk ? Math.sin(t * 10) : 0, bob = st.walk ? Math.abs(Math.sin(t * 10)) * 1.6 : Math.sin(t * 2) * .5, sh = st.charge ? Math.sin(t * 60) * .7 : 0;
+    c.save(); c.scale(face, 1); c.translate(sh, 0);
+    if (st.flash) c.filter = 'brightness(2.4)';
+    // 뒤쪽 팔 (집게)
+    const bk = st.walk ? -walk * 3 : 0;
+    shaded(c, c2 => rr(c2, -22 + bk, -50 - bob, 7, 18, 3), gun, [-22, -50, -15, -32]);
+    shaded(c, c2 => { c2.moveTo(-23 + bk, -33 - bob); c2.lineTo(-14 + bk, -33 - bob); c2.lineTo(-15 + bk, -26 - bob); c2.lineTo(-18.5 + bk, -29 - bob); c2.lineTo(-22 + bk, -26 - bob); c2.closePath(); }, steelS, [-23, -33, -14, -26]);
+    // 다리: 건메탈 피스톤 + 정강이 보호대(금 띠) + 발판
+    for (const [i, lx] of [[0, -9], [1, 5]]) {
+      const sw = (i ? -walk : walk) * 4, kx = lx + sw * .4;
+      shaded(c, c2 => rr(c2, kx - 2.5, -26, 5, 14, 2), gun, [kx - 3, -26, kx + 3, -12]);
+      c.fillStyle = dead ? '#3a3e46' : '#7a818e'; c.beginPath(); c.arc(kx, -22, 3.1, 0, Math.PI * 2); c.fill(); c.strokeStyle = OUT; c.lineWidth = 1.2; c.stroke();
+      shaded(c, c2 => rr(c2, lx - 5 + sw * .5, -17, 11, 13, 3), steel, [lx - 5, -17, lx + 6, -4]);
+      c.fillStyle = gold; c.fillRect(lx - 5 + sw * .5, -13, 11, 2.2);
+      shaded(c, c2 => rr(c2, lx - 7 + sw, -5, 15, 5.5, 2.5), steelS, [lx - 7, -5, lx + 8, 0]);
+    }
+    // 허리 보호판
+    shaded(c, c2 => { c2.moveTo(-15, -27 - bob); c2.lineTo(15, -27 - bob); c2.lineTo(13, -20 - bob); c2.lineTo(-13, -20 - bob); c2.closePath(); }, gun, [-15, -27, 15, -20]);
+    c.fillStyle = gold; for (let i = -2; i <= 2; i++) c.fillRect(i * 5.5 - 1, -26 - bob, 2, 4);
+    // 몸통 장갑 (창백한 강판) + 패널 선 + 가슴 코어 + 금 갈매기
+    shaded(c, c2 => { c2.moveTo(-17, -52 - bob); c2.lineTo(17, -52 - bob); c2.lineTo(15, -27 - bob); c2.lineTo(-15, -27 - bob); c2.closePath(); }, steel, [-17, -52, 17, -27]);
+    stroke(c, 'rgba(60,70,90,.55)', 1, c2 => { c2.moveTo(-13, -45 - bob); c2.lineTo(13, -45 - bob); c2.moveTo(0, -52 - bob); c2.lineTo(0, -45 - bob); c2.moveTo(-12, -33 - bob); c2.lineTo(12, -33 - bob); });
+    c.fillStyle = gold; c.beginPath(); c.moveTo(-10, -42 - bob); c.lineTo(0, -37 - bob); c.lineTo(10, -42 - bob); c.lineTo(10, -39.5 - bob); c.lineTo(0, -34.5 - bob); c.lineTo(-10, -39.5 - bob); c.closePath(); c.fill();
+    c.shadowColor = core; c.shadowBlur = dead ? 0 : 10 + (st.charge ? 8 : 0); c.fillStyle = core; c.beginPath(); c.arc(0, -30.5 - bob, 3.3, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(-1, -31.4 - bob, 1, 0, Math.PI * 2); c.fill();
+    // 어깨 판 (금 테두리)
+    for (const sx of [-1, 1]) { shaded(c, c2 => { c2.moveTo(sx * 15, -54 - bob); c2.quadraticCurveTo(sx * 27, -55 - bob, sx * 25, -44 - bob); c2.lineTo(sx * 15, -42 - bob); c2.closePath(); }, dead ? '#4a4f5a' : '#e4e9f2', [sx * 15 - 10, -56, sx * 15 + 12, -42]); c.strokeStyle = gold; c.lineWidth = 2; c.beginPath(); c.moveTo(sx * 15, -43 - bob); c.lineTo(sx * 24.6, -45 - bob); c.stroke(); }
+    // 앞 팔: 칼날 팔 (공격 시 휘두름)
+    const a = st.atk || 0, swing = lerp(.95, -.5, a * a * (3 - 2 * a));
+    c.save(); c.translate(14, -46 - bob); c.rotate(st.atk > 0 ? swing : .55 + Math.sin(t * 2) * .05);
+    shaded(c, c2 => rr(c2, -3, -3, 14, 6.5, 3), steelS, [-3, -3, 11, 4]); c.fillStyle = gold; c.fillRect(2, -3, 2, 6.5);
+    c.fillStyle = gun; c.beginPath(); c.arc(0, 0, 3.6, 0, Math.PI * 2); c.fill(); c.strokeStyle = OUT; c.lineWidth = 1.2; c.stroke();
+    shaded(c, c2 => { c2.moveTo(10, -3.4); c2.lineTo(31, -1.4); c2.lineTo(37, 0.6); c2.lineTo(31, 2.6); c2.lineTo(10, 3.4); c2.closePath(); }, dead ? '#9aa0aa' : '#f2f5fb', [10, -3, 37, 3], { hi: 'rgba(255,255,255,.7)' });
+    if (!dead) { c.globalCompositeOperation = 'lighter'; c.strokeStyle = st.atk > .1 ? 'rgba(255,240,240,.9)' : 'rgba(255,90,100,.55)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(12, 0); c.lineTo(36, .4); c.stroke(); c.globalCompositeOperation = 'source-over'; }
+    c.restore();
+    // 머리: 둥근 투구 + 바이저 + 금 볏(탈로스) + 안테나
+    const hy = -63 - bob, flare = st.charge ? 1 : .75 + Math.sin(t * 5) * .15;
+    shaded(c, c2 => { c2.ellipse(1, hy, 15.5, 13.5, 0, 0, Math.PI * 2); }, steel, [-14, hy - 14, 17, hy + 14]);
+    shaded(c, c2 => rr(c2, -2, hy - 5, 17, 9, 4.5), '#16181c', [-2, hy - 5, 15, hy + 4], { shade: false });
+    if (!dead) { c.shadowColor = core; c.shadowBlur = 12 * flare; c.fillStyle = core; rrect(c, 1, hy - 2.6, 13.5, 4.2, 2.1); c.fill(); c.shadowBlur = 0; c.fillStyle = 'rgba(255,255,255,.65)'; c.fillRect(3, hy - 1.9, 5, 1); }
+    else { c.fillStyle = '#3a2224'; rrect(c, 1, hy - 2.6, 13.5, 4.2, 2.1); c.fill(); }
+    c.strokeStyle = 'rgba(60,70,90,.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-8, hy - 9); c.lineTo(-2, hy - 12.2); c.moveTo(-14, hy + 4); c.lineTo(-8, hy + 8); c.stroke();
+    shaded(c, c2 => { c2.moveTo(-5, hy - 12); c2.lineTo(2, hy - 27 - Math.sin(t * 3) * .5); c2.lineTo(10, hy - 11); c2.closePath(); }, gold, [-5, hy - 27, 10, hy - 11], { hi: 'rgba(255,250,200,.6)' });
+    c.strokeStyle = steelS; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-9, hy - 10); c.lineTo(-13, hy - 20); c.stroke();
+    c.fillStyle = dead ? '#3a3e46' : (Math.sin(t * 4) > 0 ? '#ff4d5e' : '#7a2a2a'); c.shadowColor = '#ff4d5e'; c.shadowBlur = dead ? 0 : 6; c.beginPath(); c.arc(-13, hy - 21, 2, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+    // 쓰러짐/정지: 스파크 + 연기
+    if (dead && (st.downed)) { c.globalCompositeOperation = 'lighter'; for (let i = 0; i < 2; i++) { const k = (t * 2 + i * .5) % 1; c.globalAlpha = 1 - k; c.fillStyle = '#ffd27a'; c.beginPath(); c.arc(-4 + i * 10 + Math.sin(t * 9 + i) * 3, -50 - k * 16, 1.5, 0, Math.PI * 2); c.fill(); } c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
     c.restore(); c.filter = 'none';
   }
 
@@ -356,26 +490,11 @@
       }
       c.save(); c.translate(this.cx, this.feet);
       if (downed || off) { c.rotate(this.face * (off ? .5 : .22)); c.translate(0, 6); }
-      c.scale(1.12, 1.12);
-      drawPandora(c, 0, 0, this.face, {
+      drawUnit(c, this.face, {
         t: this.t, walk: Math.abs(this.vx) > 10 && !downed, charge: this.state === 'wind',
-        atk: this.state === 'slash' ? clamp(this.st * 5, 0, 1) : 0, flash: this.flashT > 0, barrier: !downed && !off,
+        atk: this.state === 'slash' ? clamp(this.st * 5, 0, 1) : 0, flash: this.flashT > 0,
+        downed, off, linkColor: this.linked ? this.linkColor : null,
       });
-      // 황금 자동인형 장식 (탈로스): 투구 장식과 정강이 띠
-      c.save(); c.scale(this.face, 1);
-      c.fillStyle = downed || off ? '#6a5a30' : '#d4af37'; c.beginPath(); c.moveTo(-4, -57); c.lineTo(3, -74); c.lineTo(9, -57); c.closePath(); c.fill();
-      c.fillRect(-15, -12, 12, 3); c.fillRect(3, -12, 12, 3); c.fillRect(-20, -34, 40, 2);
-      c.restore();
-      // 강화 장갑 (어깨 판)
-      c.scale(this.face, 1);
-      c.fillStyle = downed || off ? '#4a4f5a' : '#5a3a3a';
-      c.beginPath(); c.moveTo(-24, -54); c.lineTo(-6, -60); c.lineTo(-6, -48); c.lineTo(-24, -44); c.closePath(); c.fill();
-      c.fillStyle = '#d4af37'; c.fillRect(-22, -50, 14, 2);
-      if (this.linked && !downed) {
-        c.fillStyle = this.linkColor; c.shadowColor = this.linkColor; c.shadowBlur = 14;
-        rrect(c, 0, -46, 16, 6, 3); c.fill(); c.shadowBlur = 0;
-      }
-      if (downed || off) { c.fillStyle = '#1b1d22'; rrect(c, 0, -46, 16, 6, 3); c.fill(); }
       c.restore();
       if (this.state === 'wind') { c.fillStyle = this.linked ? this.linkColor : '#ff3d4f'; c.font = font(22, true); c.fillText('!', this.cx - 4, this.y - 14); }
       if (downed) {
@@ -557,7 +676,7 @@
       let u = cand.find(c => c.idx > this.linkIdx) || cand[0];
       this.linkIdx = u.idx;
       this.link = u; u.linked = true; u.linkColor = LINK_COLORS[this.linkCount % 3]; this.rule = this.linkCount % 3; this.linkCount++;
-      this.fx('text', this.cx, this.y - 30, { text: LINK_NAMES[this.rule], color: LINK_COLORS[this.rule], size: 20, life: 1.1 });
+      this.fx('text', this.towerX - 10, this.topY - 160, { text: LINK_NAMES[this.rule], color: LINK_COLORS[this.rule], size: 20, life: 1.1 });
       u.cd = Math.min(u.cd, .8);
       this.linkT = this.phase2 ? 3.8 : 5; this.linkGrow = 0; this.gestureCD = 1.2;
       sfx('blink');
@@ -660,42 +779,91 @@
       return { x: e.x + dx * len, y: e.y + dy * len };
     }
     drawTower(c) {
-      const x = this.towerX, top = this.topY, gy = this.groundY, w = TOWER_W;
-      // 기단
-      c.fillStyle = '#24262c'; c.beginPath(); c.moveTo(x - w / 2 - 22, gy); c.lineTo(x - w / 2, gy - 40); c.lineTo(x + w / 2, gy - 40); c.lineTo(x + w / 2 + 22, gy); c.closePath(); c.fill();
-      // 기둥
-      const g = c.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
-      g.addColorStop(0, '#2c2f36'); g.addColorStop(.5, '#4a4f5a'); g.addColorStop(1, '#22252b');
-      c.fillStyle = g; c.fillRect(x - w / 2, top + 20, w, gy - top - 20);
-      // 이음새 빛 (연결 색상에 맞춰 변한다)
+      const x = this.towerX, top = this.topY, gy = this.groundY, w = TOWER_W, T = G.t;
       const mc = this.rule !== null && this.rule !== undefined ? LINK_COLORS[this.rule] : '#ff5a3c';
-      for (let y = top + 50; y < gy - 40; y += 38) {
-        const a = .5 + .5 * Math.sin(G.t * 3 + y * .05);
-        c.fillStyle = rgba(mc, .35 + .5 * a); c.fillRect(x - w / 2 + 6, y, w - 12, 3);
+      // 기단: 계단식 + 경고 띠 + 화로 입구
+      shaded(c, c2 => { c2.moveTo(x - w / 2 - 28, gy); c2.lineTo(x - w / 2 - 6, gy - 34); c2.lineTo(x + w / 2 + 6, gy - 34); c2.lineTo(x + w / 2 + 28, gy); c2.closePath(); }, '#2e3138', [x - 60, gy - 34, x + 60, gy]);
+      c.save(); c.beginPath(); c.moveTo(x - w / 2 - 28, gy); c.lineTo(x - w / 2 - 6, gy - 34); c.lineTo(x + w / 2 + 6, gy - 34); c.lineTo(x + w / 2 + 28, gy); c.closePath(); c.clip();
+      for (let i = -6; i < 8; i++) { c.fillStyle = i % 2 ? '#e8b923' : '#1c1d22'; c.beginPath(); c.moveTo(x - 70 + i * 14, gy); c.lineTo(x - 56 + i * 14, gy); c.lineTo(x - 46 + i * 14, gy - 9); c.lineTo(x - 60 + i * 14, gy - 9); c.closePath(); c.fill(); } c.restore();
+      // 화로 (대장간): 아치형 입구 + 일렁이는 불꽃
+      const fl = .75 + Math.sin(T * 9) * .12 + Math.sin(T * 17) * .08;
+      shaded(c, c2 => { c2.moveTo(x - 16, gy - 9); c2.lineTo(x - 16, gy - 24); c2.quadraticCurveTo(x, gy - 40, x + 16, gy - 24); c2.lineTo(x + 16, gy - 9); c2.closePath(); }, '#15161a', [x - 16, gy - 36, x + 16, gy - 9], { shade: false });
+      c.save(); c.beginPath(); c.moveTo(x - 14, gy - 9); c.lineTo(x - 14, gy - 24); c.quadraticCurveTo(x, gy - 37, x + 14, gy - 24); c.lineTo(x + 14, gy - 9); c.closePath(); c.clip();
+      const fg = c.createRadialGradient(x, gy - 9, 2, x, gy - 14, 30); fg.addColorStop(0, `rgba(255,245,190,${fl})`); fg.addColorStop(.35, `rgba(255,150,50,${.9 * fl})`); fg.addColorStop(1, 'rgba(160,30,10,.7)'); c.fillStyle = fg; c.fillRect(x - 16, gy - 40, 32, 34);
+      c.fillStyle = `rgba(255,220,120,${.8 * fl})`; for (let i = 0; i < 3; i++) { const k = (T * 1.7 + i / 3) % 1; c.beginPath(); c.moveTo(x - 9 + i * 9, gy - 9); c.quadraticCurveTo(x - 12 + i * 9 + Math.sin(T * 6 + i) * 3, gy - 18 - k * 4, x - 9 + i * 9, gy - 22 - 6 * fl); c.quadraticCurveTo(x - 6 + i * 9, gy - 16, x - 9 + i * 9, gy - 9); c.fill(); }
+      c.restore();
+      stroke(c, '#5a5f6a', 2, c2 => { c2.moveTo(x - 16, gy - 9); c2.lineTo(x - 16, gy - 24); c2.quadraticCurveTo(x, gy - 40, x + 16, gy - 24); c2.lineTo(x + 16, gy - 9); });
+      c.save(); c.globalCompositeOperation = 'lighter'; const fh = c.createRadialGradient(x, gy - 10, 6, x, gy - 10, 90); fh.addColorStop(0, `rgba(255,120,40,${.1 * fl})`); fh.addColorStop(1, 'rgba(255,80,20,0)'); c.fillStyle = fh; c.fillRect(x - 90, gy - 100, 180, 100); c.restore();
+      // 기둥: 강판 + 패널 선 + 리벳
+      const g = c.createLinearGradient(x - w / 2, 0, x + w / 2, 0); g.addColorStop(0, '#2c2f36'); g.addColorStop(.35, '#555b68'); g.addColorStop(.6, '#434854'); g.addColorStop(1, '#22252b');
+      c.fillStyle = g; c.fillRect(x - w / 2, top + 20, w, gy - top - 54); c.strokeStyle = OUT; c.lineWidth = 1.5; c.strokeRect(x - w / 2, top + 20, w, gy - top - 54);
+      c.fillStyle = 'rgba(255,240,220,.1)'; c.fillRect(x - w / 2 + 2, top + 21, 5, gy - top - 56);
+      for (let y = top + 30; y < gy - 40; y += 38) {
+        c.strokeStyle = '#17191e'; c.lineWidth = 2; c.beginPath(); c.moveTo(x - w / 2, y); c.lineTo(x + w / 2, y); c.stroke();
+        c.fillStyle = '#9aa0aa'; for (const rx of [x - w / 2 + 5, x + w / 2 - 5]) { c.beginPath(); c.arc(rx, y + 5, 1.4, 0, Math.PI * 2); c.fill(); c.beginPath(); c.arc(rx, y + 33, 1.4, 0, Math.PI * 2); c.fill(); }
       }
-      c.strokeStyle = '#1a1c21'; c.lineWidth = 2;
-      for (let y = top + 30; y < gy - 40; y += 38) { c.beginPath(); c.moveTo(x - w / 2, y); c.lineTo(x + w / 2, y); c.stroke(); }
-      // 레이저 렌즈 (타워 눈)
+      // 이음새 빛 (연결 색상에 맞춰 변한다)
+      for (let y = top + 50; y < gy - 40; y += 38) {
+        const a = .5 + .5 * Math.sin(T * 3 + y * .05);
+        c.fillStyle = rgba(mc, .35 + .5 * a); c.fillRect(x - w / 2 + 8, y, w - 16, 3);
+        c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(mc, .12 * a); c.fillRect(x - w / 2 + 4, y - 3, w - 8, 9); c.restore();
+      }
+      // 왼쪽 압력 배관 + 계기판 (바늘은 연결 규칙에 따라 흔들림)
+      stroke(c, OUT, 7, c2 => { c2.moveTo(x - w / 2 - 6, gy - 40); c2.lineTo(x - w / 2 - 6, top + 56); c2.quadraticCurveTo(x - w / 2 - 6, top + 40, x - w / 2 + 6, top + 36); });
+      stroke(c, '#7c6a4a', 4.4, c2 => { c2.moveTo(x - w / 2 - 6, gy - 40); c2.lineTo(x - w / 2 - 6, top + 56); c2.quadraticCurveTo(x - w / 2 - 6, top + 40, x - w / 2 + 6, top + 36); });
+      stroke(c, 'rgba(255,230,170,.35)', 1.2, c2 => { c2.moveTo(x - w / 2 - 7.5, gy - 42); c2.lineTo(x - w / 2 - 7.5, top + 58); });
+      for (const [gyy, k] of [[top + 92, 0], [top + 168, 1]]) {
+        const gx = x - w / 2 - 6; c.fillStyle = '#d9dfe9'; c.beginPath(); c.arc(gx, gyy, 8.5, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#c99a3b'; c.lineWidth = 2.4; c.stroke();
+        c.strokeStyle = OUT; c.lineWidth = 1; c.beginPath(); c.arc(gx, gyy, 10, 0, Math.PI * 2); c.stroke();
+        const na = -2.3 + (.5 + .5 * Math.sin(T * (k ? 1.3 : 2.1))) * 1.8; stroke(c, '#c0392b', 1.6, c2 => { c2.moveTo(gx, gyy); c2.lineTo(gx + Math.cos(na) * 6.5, gyy + Math.sin(na) * 6.5); });
+        c.fillStyle = '#16181c'; c.beginPath(); c.arc(gx, gyy, 1.4, 0, Math.PI * 2); c.fill();
+        for (let i = 0; i < 5; i++) { const a2 = -2.3 + i * .45; stroke(c, 'rgba(40,40,50,.6)', .8, c2 => { c2.moveTo(gx + Math.cos(a2) * 6.8, gyy + Math.sin(a2) * 6.8); c2.lineTo(gx + Math.cos(a2) * 8, gyy + Math.sin(a2) * 8); }); }
+      }
+      // 오른쪽 배기구 + 김
+      for (const vy of [top + 120]) {
+        shaded(c, c2 => rr(c2, x + w / 2 - 2, vy, 12, 14, 2), '#3a3e46', [x + w / 2 - 2, vy, x + w / 2 + 10, vy + 14]);
+        for (let i = 0; i < 3; i++) { c.fillStyle = '#16181c'; c.fillRect(x + w / 2 + 1, vy + 3 + i * 4, 7, 1.6); }
+        for (let i = 0; i < 2; i++) { const k = (T * .5 + i / 2 + vy * .01) % 1; c.fillStyle = `rgba(225,228,235,${(1 - k) * .2})`; c.beginPath(); c.arc(x + w / 2 + 14 + k * 10, vy + 4 - k * 36, 3 + k * 9, 0, Math.PI * 2); c.fill(); }
+      }
+      // 모루 엠블럼 판
+      shaded(c, c2 => rr(c2, x - 14, top + 214, 28, 20, 4), '#3a3e46', [x - 14, top + 214, x + 14, top + 234]);
+      c.fillStyle = '#e0b84a'; c.beginPath(); c.moveTo(x - 9, top + 221); c.lineTo(x + 9, top + 221); c.lineTo(x + 11, top + 224); c.lineTo(x + 4, top + 226); c.lineTo(x + 3, top + 230); c.lineTo(x - 3, top + 230); c.lineTo(x - 4, top + 226); c.lineTo(x - 11, top + 224); c.fill();
+      // 레이저 렌즈 (타워 눈): 둥근 하우징 + 포신
       const e = this.eye, charging = this.towerAtk && this.towerAtk.type === 'laser';
-      c.fillStyle = '#16181c'; rrect(c, e.x - 6, e.y - 12, 20, 24, 5); c.fill();
-      c.fillStyle = charging ? '#ff4d5e' : '#7a2a2a'; c.shadowColor = '#ff4d5e'; c.shadowBlur = charging ? 18 : 4;
-      c.beginPath(); c.arc(e.x, e.y, 6, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
-      // 미사일 포드
-      c.fillStyle = '#3a3e46'; rrect(c, x + 4, top + 22, 24, 30, 4); c.fill();
-      for (let i = 0; i < 3; i++) { c.fillStyle = '#16181c'; c.beginPath(); c.arc(x + 16, top + 30 + i * 8, 2.5, 0, Math.PI * 2); c.fill(); }
-      // 꼭대기 플랫폼 + 난간
-      c.fillStyle = '#3a3e46'; c.fillRect(x - w / 2 - 10, top, w + 20, 10);
-      c.fillStyle = '#d4af37'; c.fillRect(x - w / 2 - 10, top + 8, w + 20, 2);
-      c.strokeStyle = '#5a5f68'; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(x + w / 2 + 8, top); c.lineTo(x + w / 2 + 8, top - 22); c.lineTo(x + 6, top - 22); c.stroke();
-      // 안테나
-      c.beginPath(); c.moveTo(x + 24, top); c.lineTo(x + 24, top - 60); c.stroke();
-      c.fillStyle = '#ff4d5e'; if (Math.sin(G.t * 4) > 0) { c.shadowColor = '#ff4d5e'; c.shadowBlur = 10; } c.beginPath(); c.arc(x + 24, top - 62, 3, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+      shaded(c, c2 => rr(c2, e.x - 6, e.y - 4.5, 36, 9, 3), '#3a3e46', [e.x - 6, e.y - 5, e.x + 30, e.y + 5]);
+      shaded(c, c2 => { c2.arc(e.x, e.y, 13, 0, Math.PI * 2); }, '#2a2d34', [e.x - 13, e.y - 13, e.x + 13, e.y + 13]);
+      c.strokeStyle = '#c99a3b'; c.lineWidth = 2.2; c.beginPath(); c.arc(e.x, e.y, 9.5, 0, Math.PI * 2); c.stroke();
+      const lg = c.createRadialGradient(e.x - 2, e.y - 2, 1, e.x, e.y, 7); lg.addColorStop(0, charging ? '#fff0f0' : '#d46a6a'); lg.addColorStop(.5, charging ? '#ff4d5e' : '#7a2a2a'); lg.addColorStop(1, '#2a0d10');
+      c.shadowColor = '#ff4d5e'; c.shadowBlur = charging ? 20 : 4; c.fillStyle = lg; c.beginPath(); c.arc(e.x, e.y, 6.5, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+      c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(e.x - 2.2, e.y - 2.4, 1.5, 0, Math.PI * 2); c.fill();
+      // 미사일 포드: 경고 띠 + 탄두 끝
+      shaded(c, c2 => rr(c2, x + 2, top + 20, 28, 34, 4), '#3f434c', [x + 2, top + 20, x + 30, top + 54]);
+      for (let i = 0; i < 3; i++) { c.fillStyle = '#15171b'; c.beginPath(); c.arc(x + 16, top + 29 + i * 9, 3.6, 0, Math.PI * 2); c.fill(); c.fillStyle = '#c0392b'; c.beginPath(); c.arc(x + 16, top + 29 + i * 9, 1.8, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = '#e8b923'; c.fillRect(x + 2, top + 51, 28, 2.4);
+      // 꼭대기 플랫폼: 격자 바닥 + 하부 트러스 + 금 테두리 + 난간 + 등불 + 모루 소품
+      shaded(c, c2 => { c2.moveTo(x - w / 2 - 12, top); c2.lineTo(x + w / 2 + 12, top); c2.lineTo(x + w / 2 + 6, top + 12); c2.lineTo(x - w / 2 - 6, top + 12); c2.closePath(); }, '#3a3e46', [x - 46, top, x + 46, top + 12]);
+      c.fillStyle = '#e0b84a'; c.fillRect(x - w / 2 - 12, top, w + 24, 2.4);
+      stroke(c, 'rgba(10,10,14,.6)', 1, c2 => { for (let i = -5; i <= 5; i++) { c2.moveTo(x + i * 8, top + 3); c2.lineTo(x + i * 8 - 2, top + 11); } });
+      stroke(c, '#2a2d34', 2.4, c2 => { c2.moveTo(x - w / 2 - 4, top + 12); c2.lineTo(x - 14, top + 24); c2.lineTo(x + 14, top + 24); c2.lineTo(x + w / 2 + 4, top + 12); });
+      stroke(c, OUT, 3.6, c2 => { c2.moveTo(x + w / 2 + 8, top); c2.lineTo(x + w / 2 + 8, top - 22); c2.lineTo(x + 6, top - 22); c2.moveTo(x + w / 2 + 8, top - 11); c2.lineTo(x + 6, top - 11); });
+      stroke(c, '#7c828e', 2, c2 => { c2.moveTo(x + w / 2 + 8, top); c2.lineTo(x + w / 2 + 8, top - 22); c2.lineTo(x + 6, top - 22); c2.moveTo(x + w / 2 + 8, top - 11); c2.lineTo(x + 6, top - 11); });
+      stroke(c, OUT, 3.6, c2 => { c2.moveTo(x - w / 2 - 8, top); c2.lineTo(x - w / 2 - 8, top - 18); }); stroke(c, '#7c828e', 2, c2 => { c2.moveTo(x - w / 2 - 8, top); c2.lineTo(x - w / 2 - 8, top - 18); });
+      // 작은 모루 + 공구 걸이 (대장간 소품)
+      shaded(c, c2 => { c2.moveTo(x + 18, top); c2.lineTo(x + 20, top - 6); c2.lineTo(x + 36, top - 6); c2.lineTo(x + 40, top - 9); c2.lineTo(x + 20, top - 10); c2.lineTo(x + 17, top - 7); c2.lineTo(x + 17, top); c2.closePath(); }, '#4a4f5a', [x + 16, top - 10, x + 40, top]);
+      stroke(c, '#c9ced6', 1.2, c2 => { c2.moveTo(x + 21, top - 9); c2.lineTo(x + 38, top - 8.6); });
+      stroke(c, '#8a5a34', 2, c2 => { c2.moveTo(x - 30, top - 4); c2.lineTo(x - 30, top - 18); }); shaded(c, c2 => rr(c2, x - 34, top - 22, 8, 5, 1.5), '#7c828e', [x - 34, top - 22, x - 26, top - 17]);
+      c.fillStyle = `rgba(255,180,80,${.55 + .15 * Math.sin(T * 7)})`; c.shadowColor = '#ffa24d'; c.shadowBlur = 12; c.beginPath(); c.arc(x + w / 2 + 8, top - 25, 2.6, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+      // 안테나: 접시 + 점멸등
+      stroke(c, '#5a5f6a', 2, c2 => { c2.moveTo(x + 24, top); c2.lineTo(x + 24, top - 58); });
+      c.save(); c.translate(x + 24, top - 50); c.rotate(Math.sin(T * .8) * .5); shaded(c, c2 => { c2.moveTo(-9, 0); c2.quadraticCurveTo(0, 8, 9, 0); c2.quadraticCurveTo(0, -3, -9, 0); c2.closePath(); }, '#aab2c0', [-9, -3, 9, 6]); c.restore();
+      c.fillStyle = '#ff4d5e'; if (Math.sin(T * 4) > 0) { c.shadowColor = '#ff4d5e'; c.shadowBlur = 10; } c.beginPath(); c.arc(x + 24, top - 61, 3, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
       // 부유석 (이페스의 상징: 평소 붉은색, 연결 중에는 규칙 색상)
-      drawCrystal(c, x + 44, top - 70 + Math.sin(G.t * 1.6) * 5, 10, mc === '#ff5a3c' ? '#ff5d4d' : mc, G.t);
+      drawCrystal(c, x + 44, top - 70 + Math.sin(T * 1.6) * 5, 10, mc === '#ff5a3c' ? '#ff5d4d' : mc, T);
       if (this.rule !== null && this.rule !== undefined) { // 타워 후광
         c.save(); c.globalCompositeOperation = 'lighter'; const hg = c.createRadialGradient(x, top + 60, 10, x, top + 60, 150); hg.addColorStop(0, rgba(mc, .22)); hg.addColorStop(1, rgba(mc, 0));
-        c.fillStyle = hg; c.fillRect(x - 150, top - 90, 300, 300); c.restore();
+        c.fillStyle = hg; c.fillRect(x - 150, top - 90, 300, 300);
+        const pulse = .5 + .5 * Math.sin(T * 3); c.strokeStyle = rgba(mc, .35 + .35 * pulse); c.lineWidth = 3; c.shadowColor = mc; c.shadowBlur = 14; c.beginPath(); c.moveTo(x - w / 2 - 12, top + 1); c.lineTo(x + w / 2 + 12, top + 1); c.stroke();
+        c.restore();
       }
     }
     drawRuleHud(c) {
@@ -748,8 +916,8 @@
       // 이페스 본인
       if (this.rule !== null && this.rule !== undefined && !this.down) { // 이페스 주변 규칙 색 후광
         const rc = LINK_COLORS[this.rule]; c.save(); c.globalCompositeOperation = 'lighter';
-        const rg = c.createRadialGradient(this.cx, this.cy, 6, this.cx, this.cy, 64); rg.addColorStop(0, rgba(rc, .3)); rg.addColorStop(1, rgba(rc, 0));
-        c.fillStyle = rg; c.fillRect(this.cx - 64, this.cy - 64, 128, 128); c.restore();
+        const rg = c.createRadialGradient(this.cx, this.cy, 4, this.cx, this.cy, 70); rg.addColorStop(0, rgba(rc, .2)); rg.addColorStop(.55, rgba(rc, .07)); rg.addColorStop(1, rgba(rc, 0));
+        c.fillStyle = rg; c.fillRect(this.cx - 72, this.cy - 72, 144, 144); c.restore();
       }
       drawIfes(c, this.cx, this.y + this.h, this.face, {
         t: this.t, flash: this.flashT > 0, gesture: this.gesture, down: this.down,
@@ -808,8 +976,9 @@
     c.save(); c.translate(x, y); c.rotate(rot); c.fillStyle = col;
     c.beginPath();
     for (let i = 0; i < teeth * 2; i++) { const a = i / (teeth * 2) * Math.PI * 2, rr = i % 2 ? r : r * 1.14; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
-    c.closePath(); c.fill();
-    c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(0, 0, r * .35, 0, Math.PI * 2); c.fill();
+    c.closePath();
+    // 축 구멍은 evenodd 로 비운다 (destination-out 은 뒤 배경까지 뚫어 버린다)
+    c.moveTo(r * .35, 0); c.arc(0, 0, r * .35, 0, Math.PI * 2); c.fill('evenodd');
     c.restore();
   }
   function robotSil(c, x, y, s, col) {
@@ -920,7 +1089,7 @@
   };
 
   // ===== 대화 초상 =====
-  SPK.ifes = { name: '이페스', color: '#ff8a6a', head: (c) => drawIfes(c, 0, 58, 1, { t: G.t }) };
+  SPK.ifes = { name: '이페스', color: '#ff8a6a', head: (c) => { c.save(); c.translate(0, 62); c.scale(.88, .88); drawIfes(c, 0, 0, 1, { t: G.t, gesture: .15 }); c.restore(); } };
 
   // ===== 보스 등록 =====
   BOSSES.ifes = {
@@ -928,7 +1097,7 @@
     desc: '컨트롤 타워 위에서 강화 판도라를 에너지선으로 조종하는 판도라 시스템의 설계자. 연결된 개체만 유효타 — 아닌 개체를 치면 반사·회복·방벽이 걸린다.',
     stars: 4, theme: 'factory', music: 'boss', spawnX: 1380, color: '#ff6a4d',
     cls: () => Ifes,
-    portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawIfes(c, 0, 0, -1, { t: G.t, gesture: .3 + .2 * Math.sin(G.t * 2) }); c.restore(); },
+    portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawIfes(c, 10, 0, -1, { t: G.t, gesture: .5 + .05 * Math.sin(G.t * 2) }); c.restore(); }, // 렌치가 카드 밖으로 잘리지 않게 오른쪽으로 10
     intro: [
       ['ifes', '오, 네가 그 프로메구나! 판도라 데이터에 없던 움직임… 궁금해서 견딜 수가 없었어.'],
       ['ifes', '내 작품들과 놀아 줘. 에너지선이 이어진 녀석만 노려 봐 — 그 충격은 전부 나한테 오거든!'],
@@ -938,5 +1107,6 @@
       ['ifes', '하하… 졌어, 완전히 졌어. 그래도 이 데이터는 정말 아름다워.'],
     ],
     level: { oneway: [[1040, 460, 150], [1180, 330, 140]] },
+    _drawIfes: drawIfes, _drawUnit: drawUnit, // QA 렌더링용
   };
 })();

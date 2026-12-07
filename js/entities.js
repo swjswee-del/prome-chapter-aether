@@ -350,9 +350,16 @@ class Player extends Entity {
   }
   draw(c) {
     if (this.hidden) return;
-    if (this.downed) { c.save(); c.translate(this.cx, this.feet); c.rotate(-this.face * Math.PI / 2); drawProme(c, 0, 14, this.face, { t: 0, blink: true }); c.restore(); return; }
+    if (this.downed) { drawProme(c, this.cx, this.feet, this.face, { t: this.t, downed: true }); return; }
     const st = { t: this.t, run: this.onGround ? clamp(Math.abs(this.vx) / 300, 0, 1) : 0, air: !this.onGround && !this.climb, vx: this.vx, vy: this.vy,
       glide: this.glide, atk: this.atk, shoot: this.shootT > 0, shootK: this.shootT / .3, aim: this.aim ? clamp(this.aim.t / this.aim.dur, 0, 1) : null, hurt: this.hurtT > 0, climb: !!this.climb, blink: this.blinkT < 0, boots: this.canDouble };
+    // 그래픽 전용 상태 (art/prome.js): 대시 기울기 · 피격 경련 · 착지 스쿼시 · 저격 사격 여부
+    st.dash = this.dashT > 0 ? clamp(this.dashT / .09, 0, 1) : 0;
+    st.flinch = this.hurtT > 0 ? clamp((this.hurtT - (this.invT > 1.2 ? .9 : .6)) / .3, 0, 1) : 0;
+    if (this.onGround && !this._wasG && (this._lastVy || 0) > 420) this._landT = .16;
+    this._landT = Math.max(0, (this._landT || 0) - Math.max(0, this.t - (this._drawT ?? this.t))); this._drawT = this.t; this._wasG = this.onGround; this._lastVy = this.vy;
+    st.land = this._landT / .16;
+    st.sniper = this.shootT > 0 && !Mods.has('spread');
     if (this.climb && !this.climbMoving) st.t = 0;
     if (this.onGround) drawShadow(c, this.cx, this.feet);
     if (this.aim) this.drawSight(c, st.aim);

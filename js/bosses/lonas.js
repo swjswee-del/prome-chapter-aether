@@ -1046,79 +1046,20 @@
     },
   };
 
-  // ---------- 보스 선택용 쌍둥이 초상화 (발밑 기준, 폭 약 ±55 · 높이 약 100) ----------
-  function twinChar(c, who, t) {
-    const moon = who === 'artemis', sw = Math.sin(t * 2 + (moon ? 0 : 1.6));
-    const robe = moon ? '#e6edfb' : '#fff3d2', trim = moon ? '#7f98d8' : '#d9a62e', trimD = moon ? '#0d1a4a' : '#6b3a08';
-    const hair = moon ? '#c3d4f5' : '#f4cf62', hairD = moon ? '#8ea6dd' : '#d49a2a', eye = moon ? '#6f8fff' : '#ff9d2a';
-    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
-    // 작은 천사 날개 (바깥쪽 뒤)
-    for (let i = 0; i < 4; i++) {
-      const ang = Math.PI + .25 + i * .3 + sw * .04, len = 22 - i * 2.5, bx = -5, by = -34;
-      const dx = Math.cos(ang), dy = Math.sin(ang), px = -dy, py = dx;
-      c.fillStyle = moon ? '#f2f6ff' : '#fff7dc'; c.strokeStyle = trimD; c.lineWidth = 1.1;
-      c.beginPath(); c.moveTo(bx + px * 3.4, by + py * 3.4); c.lineTo(bx + dx * len, by + dy * len); c.lineTo(bx - px * 3.4, by - py * 3.4); c.closePath(); c.fill(); c.stroke();
-    }
-    // 머리카락 (뒤)
-    c.fillStyle = hairD;
-    if (moon) { c.beginPath(); c.moveTo(-8, -64); c.quadraticCurveTo(-22, -66, -22 + sw * 1.5, -44); c.quadraticCurveTo(-21, -34, -16, -30); c.quadraticCurveTo(-18, -44, -6, -58); c.closePath(); c.fill(); c.strokeStyle = trimD; c.stroke(); }
-    else { for (let i = 0; i < 6; i++) { const a = Math.PI * (1.05 + i * .18), x0 = Math.cos(a) * 12, y0 = -58 + Math.sin(a) * 12, x1 = Math.cos(a) * 21, y1 = -58 + Math.sin(a) * 21; c.beginPath(); c.moveTo(x0 - 4, y0 + 2); c.lineTo(x1, y1 - (i % 2 ? 4 : 0)); c.lineTo(x0 + 4, y0 + 2); c.closePath(); c.fill(); c.strokeStyle = trimD; c.lineWidth = 1; c.stroke(); } }
-    // 부츠 · 다리
-    c.fillStyle = moon ? '#33448a' : '#5a3a1a'; ell(c, -4, -3, 4.5, 3.2); c.fill(); ell(c, 5, -3, 4.5, 3.2); c.fill();
-    c.strokeStyle = '#ffe4d4'; c.lineWidth = 3.2; c.beginPath(); c.moveTo(-4, -14); c.lineTo(-4, -5); c.moveTo(5, -14); c.lineTo(5, -5); c.stroke();
-    // 로브
-    const g = c.createLinearGradient(0, -40, 0, -10); g.addColorStop(0, robe); g.addColorStop(1, moon ? '#bfcdee' : '#f0d9a0');
-    c.fillStyle = g; c.beginPath(); c.moveTo(-8, -40); c.lineTo(8, -40); c.lineTo(13, -9); c.quadraticCurveTo(0, -5, -13, -9); c.closePath(); c.fill();
-    c.strokeStyle = trimD; c.lineWidth = 1.2; c.stroke();
-    c.fillStyle = trim; c.fillRect(-12, -15, 24, 3); c.fillRect(-7, -33, 14, 2.4);
-    // 가슴 문양 (달 / 해)
-    if (moon) { c.fillStyle = '#0d1a4a'; ell(c, 0, -26, 3.4, 3.4); c.fill(); c.fillStyle = '#e8f0ff'; ell(c, -.7, -26, 2.5, 2.5); c.fill(); c.fillStyle = robe; ell(c, 1, -26.4, 2.2, 2.2); c.fill(); }
-    else { c.fillStyle = '#e9b13a'; ell(c, 0, -26, 2.6, 2.6); c.fill(); c.strokeStyle = '#6b3a08'; c.lineWidth = 1; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; c.beginPath(); c.moveTo(Math.cos(a) * 3.8, -26 + Math.sin(a) * 3.8); c.lineTo(Math.cos(a) * 5.4, -26 + Math.sin(a) * 5.4); c.stroke(); } }
-    // 머리 (큰 두상)
-    c.fillStyle = '#ffe4d4'; ell(c, 0, -56, 14, 13.5); c.fill(); c.strokeStyle = trimD; c.lineWidth = 1.2; ell(c, 0, -56, 14, 13.5); c.stroke();
-    // 앞머리
-    c.fillStyle = hair;
-    if (moon) { c.beginPath(); c.arc(0, -58, 15, Math.PI * 1.02, Math.PI * 1.98); c.lineTo(11, -52); c.lineTo(8, -60); c.lineTo(3, -54); c.lineTo(-3, -61); c.lineTo(-8, -53); c.lineTo(-12, -58); c.closePath(); c.fill(); c.stroke(); }
-    else { c.beginPath(); c.arc(0, -58, 15, Math.PI * 1.0, Math.PI * 2.0); c.lineTo(13, -50); c.lineTo(9, -57); c.lineTo(5, -50); c.lineTo(0, -58); c.lineTo(-5, -51); c.lineTo(-9, -57); c.lineTo(-13, -50); c.closePath(); c.fill(); c.stroke(); }
-    // 눈 (크고 또렷하게)
-    for (const ex of [-5, 5]) { c.fillStyle = '#ffffff'; ell(c, ex, -54, 3.6, 4.4); c.fill(); c.fillStyle = eye; ell(c, ex + (ex < 0 ? .6 : -.2), -53.5, 2.6, 3.6); c.fill(); c.fillStyle = '#1b2250'; ell(c, ex + (ex < 0 ? .6 : -.2), -53.4, 1.2, 1.9); c.fill(); c.fillStyle = '#fff'; ell(c, ex + .4, -55.2, .8, .8); c.fill(); }
-    c.fillStyle = 'rgba(255,130,130,.35)'; ell(c, -8, -49, 2.4, 1.4); c.fill(); ell(c, 8, -49, 2.4, 1.4); c.fill();
-    c.strokeStyle = '#a05a4a'; c.lineWidth = 1; c.beginPath(); c.moveTo(-1.6, -47); c.quadraticCurveTo(0, -46, 1.6, -47); c.stroke();
-    // 머리 장식: 초승달 핀 / 월계관 + 태양 보석
-    if (moon) { c.fillStyle = '#eaf2ff'; c.strokeStyle = trimD; c.lineWidth = 1; ell(c, -9, -68, 4, 4); c.fill(); c.stroke(); c.fillStyle = hair; ell(c, -7.8, -68.4, 3.4, 3.4); c.fill(); }
-    else { c.fillStyle = '#6fc46a'; c.strokeStyle = '#2b6b34'; c.lineWidth = .8; for (let i = 0; i < 7; i++) { const a = Math.PI * (1.08 + i * .14); c.save(); c.translate(Math.cos(a) * 14.4, -57 + Math.sin(a) * 14.2); c.rotate(a + Math.PI / 2 + (i % 2 ? .5 : -.5)); ell(c, 0, 0, 1.6, 3.6); c.fill(); c.stroke(); c.restore(); } c.fillStyle = '#ffb52a'; ell(c, 0, -70, 2.4, 2.4); c.fill(); c.strokeStyle = trimD; c.stroke(); }
-    c.restore();
-  }
+  // ---------- 보스 선택용 초상화: 아폴로와 아르테미스가 등을 맞대고 서 있다 (폭 약 ±54 · 높이 약 90, 발밑 기준) ----------
+  // 다른 보스와 같은 단순한 스타일(drawLonas)로 그린다. 아폴로(낮)는 왼쪽을, 아르테미스(밤)는 오른쪽을 보며 등이 맞닿아 있다.
   function drawTwinPortrait(c, x, y, s, t) {
     c.save(); c.translate(x, y); c.scale(s, s);
-    // 해와 달이 맞물린 원형 문장 (연한 하늘색 장식 테두리)
-    const ex = 0, ey = -52, er = 47;
-    c.save(); c.beginPath(); c.arc(ex, ey, er, 0, Math.PI * 2); c.clip();
-    const lg = c.createLinearGradient(-er, 0, er, 0); lg.addColorStop(0, 'rgba(150,185,255,.5)'); lg.addColorStop(.5, 'rgba(200,225,255,.32)'); lg.addColorStop(1, 'rgba(255,220,130,.5)');
-    c.fillStyle = lg; c.fillRect(ex - er, ey - er, er * 2, er * 2);
-    c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1; for (let i = -3; i <= 3; i++) { c.beginPath(); c.moveTo(ex + i * 14, ey - er); c.lineTo(ex + i * 14 + 8, ey + er); c.stroke(); }
-    c.restore();
-    c.strokeStyle = '#bfe0ff'; c.lineWidth = 2.4; ell(c, ex, ey, er, er); c.stroke();
-    c.strokeStyle = 'rgba(190,224,255,.6)'; c.lineWidth = 1.2; c.setLineDash([2, 4]); ell(c, ex, ey, er - 5, er - 5); c.stroke(); c.setLineDash([]);
-    for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283 + t * .15, r0 = er + 1, r1 = er + (i % 2 ? 4 : 7); c.strokeStyle = Math.cos(a) < 0 ? 'rgba(160,195,255,.9)' : 'rgba(255,214,110,.9)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(ex + Math.cos(a) * r0, ey + Math.sin(a) * r0); c.lineTo(ex + Math.cos(a) * r1, ey + Math.sin(a) * r1); c.stroke(); }
-    // 아르테미스(왼쪽, 달) · 아폴로(오른쪽, 해) — 서로를 마주 보며
-    c.save(); c.translate(-26, Math.sin(t * 2) * 1.2); twinChar(c, 'artemis', t); c.restore();
-    c.save(); c.translate(26, Math.sin(t * 2 + 1.6) * 1.2); c.scale(-1, 1); twinChar(c, 'apollo', t); c.restore();
-    // 엇갈린 X자 무기: 달빛 활창 · 태양 리라창
-    c.lineCap = 'round'; c.lineJoin = 'round';
-    const wp = (x0, y0, x1, y1, shaft) => { c.strokeStyle = '#0d1a4a'; c.lineWidth = 6; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.strokeStyle = shaft; c.lineWidth = 3.2; c.stroke(); };
-    wp(-30, -16, 22, -92, '#dbe6ff');
-    wp(30, -16, -22, -92, '#ffd65a');
-    // 달빛 활 머리(오른쪽 위) / 태양 머리(왼쪽 위)
-    c.save(); c.translate(22, -92); c.rotate(-.5);
-    c.strokeStyle = '#0d1a4a'; c.lineWidth = 5.2; c.beginPath(); c.arc(0, 0, 8, -1.9, 1.9); c.stroke(); c.strokeStyle = '#eaf2ff'; c.lineWidth = 2.6; c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = .9; c.beginPath(); c.moveTo(-2.6, -7.6); c.lineTo(-2.6, 7.6); c.stroke(); c.restore();
-    c.save(); c.translate(-22, -92);
-    c.fillStyle = '#6b3a08'; ell(c, 0, 0, 6.2, 6.2); c.fill(); c.fillStyle = '#ffd65a'; ell(c, 0, 0, 4.4, 4.4); c.fill();
-    c.strokeStyle = '#6b3a08'; c.lineWidth = 3; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + t * .5; c.beginPath(); c.moveTo(Math.cos(a) * 6.5, Math.sin(a) * 6.5); c.lineTo(Math.cos(a) * 10.5, Math.sin(a) * 10.5); c.stroke(); }
-    c.strokeStyle = '#ffd65a'; c.lineWidth = 1.4; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + t * .5; c.beginPath(); c.moveTo(Math.cos(a) * 6.5, Math.sin(a) * 6.5); c.lineTo(Math.cos(a) * 10, Math.sin(a) * 10); c.stroke(); } c.restore();
-    // 손
-    c.fillStyle = '#ffe4d4'; c.strokeStyle = '#a05a4a'; c.lineWidth = 1; ell(c, -23, -26, 3.2, 3.2); c.fill(); c.stroke(); ell(c, 23, -26, 3.2, 3.2); c.fill(); c.stroke();
+    // 은은한 해 · 달 문장 (왼쪽은 따뜻하게, 오른쪽은 차갑게)
+    c.save(); c.beginPath(); c.arc(0, -46, 44, 0, Math.PI * 2); c.clip();
+    const lg = c.createLinearGradient(-44, 0, 44, 0); lg.addColorStop(0, 'rgba(255,214,110,.26)'); lg.addColorStop(.5, 'rgba(255,255,255,.08)'); lg.addColorStop(1, 'rgba(150,185,255,.28)');
+    c.fillStyle = lg; c.fillRect(-44, -90, 88, 88); c.restore();
+    c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 1.4; c.beginPath(); c.arc(0, -46, 44, 0, Math.PI * 2); c.stroke();
+    // 바닥 그림자
+    c.fillStyle = 'rgba(0,0,0,.25)'; ell(c, 0, 1, 40, 4.5); c.fill();
+    const k = 1.15, off = 17;
+    c.save(); c.translate(-off, Math.sin(t * 2) * .8); c.scale(k, k); drawLonas(c, 0, 0, -1, { t, night: 0 }); c.restore();
+    c.save(); c.translate(off, Math.sin(t * 2 + 1.6) * .8); c.scale(k, k); drawLonas(c, 0, 0, 1, { t: t + 1.3, night: 1 }); c.restore();
     c.restore();
   }
 

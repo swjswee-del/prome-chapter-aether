@@ -13,69 +13,150 @@
 const hr = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const VIO = '#8f7dff', NAVY = '#1c1f4a', NAVY_D = '#11132e';
 
+// ----- 공용 그리기 도구 -----
+const OUT = 'rgba(7,8,26,.92)';
+// 경로를 채우고 윤곽선을 그린다 (rimCol 이 있으면 바깥쪽에 얇은 보랏빛 림 라이트)
+function inked(c, fill, rimCol, lw = 1.3) {
+  if (rimCol) { c.save(); c.strokeStyle = rimCol; c.lineWidth = lw + 2.2; c.lineJoin = 'round'; c.stroke(); c.restore(); }
+  c.fillStyle = fill; c.fill(); c.strokeStyle = OUT; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
+}
+// 3톤 셀 셰이딩: 오른쪽 아래 그림자 띠 + 바탕색 + 왼쪽 위 밝은 띠. f 는 좌우 반전 값(광원을 화면 좌상단에 고정)
+const ROBE = ['#3d4188', '#2a2d66', '#1a1c46'], DEEP = ['#2a2d62', '#1b1d48', '#121332'], PALE = ['#f6f4fd', '#dcd9ea', '#a9a5c8'];
+function cel(c, path, [lit, base, shade], f = 1, rim = null, lw = 1.3) {
+  if (rim) { path(); c.strokeStyle = rim; c.lineWidth = lw + 1.8; c.lineJoin = 'round'; c.stroke(); }
+  path(); c.fillStyle = shade; c.fill();
+  c.save(); path(); c.clip(); c.translate(-2.4 * f, -3); path(); c.clip(); c.fillStyle = lit; c.fill();
+  c.translate(3.8 * f, 4.8); path(); c.fillStyle = base; c.fill(); c.restore();
+  path(); c.strokeStyle = OUT; c.lineWidth = lw; c.lineJoin = 'round'; c.stroke();
+}
+// 카메라 렌즈: 금속 링 · 눈금 · 심연 유리 · 조리개 날 6장 · 빛나는 홍채 · 반사광
+function lens(c, x, y, r, o = {}) {
+  const col = o.hot ? '#ff4d6a' : (o.col || VIO), lx = o.lx || 0, ly = o.ly || 0, gl = o.glow ?? 1, t = o.t || 0;
+  cel(c, () => { c.beginPath(); c.arc(x, y, r, 0, 6.2832); }, ['#7b7ea0', '#44476a', '#23243e'], o.f || 1, null, 1.2);
+  c.strokeStyle = 'rgba(200,196,240,.45)'; c.lineWidth = .9;
+  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.2832 + t * .15; c.beginPath(); c.moveTo(x + Math.cos(a) * (r - .8), y + Math.sin(a) * (r - .8)); c.lineTo(x + Math.cos(a) * (r - 2.4), y + Math.sin(a) * (r - 2.4)); c.stroke(); }
+  c.fillStyle = '#05061a'; c.beginPath(); c.arc(x, y, r * .72, 0, 6.2832); c.fill();
+  const ap = r * (o.open ?? .4);
+  c.save(); c.translate(x + lx * .5, y + ly * .5); c.rotate(t * .3);
+  for (let i = 0; i < 6; i++) {
+    c.rotate(Math.PI / 3); c.fillStyle = i % 2 ? '#262846' : '#3b3e66';
+    c.beginPath(); c.moveTo(ap * .9, -ap * .15); c.lineTo(r * .68, -r * .24); c.lineTo(r * .68, r * .16); c.lineTo(ap * .9, ap * .3); c.closePath(); c.fill();
+  }
+  c.restore();
+  c.save(); c.shadowColor = col; c.shadowBlur = 8 * gl; c.fillStyle = col; c.beginPath(); c.arc(x + lx, y + ly, ap * .95, 0, 6.2832); c.fill(); c.restore();
+  c.fillStyle = '#05060f'; c.beginPath(); c.ellipse(x + lx, y + ly, ap * .28, ap * .62, 0, 0, 6.2832); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 1.1; c.lineCap = 'round';
+  c.beginPath(); c.arc(x, y, r * .6, 3.6, 4.5); c.stroke(); c.beginPath(); c.arc(x, y, r * .6, 5.2, 5.6); c.stroke(); c.lineCap = 'butt';
+}
+// 혼령 등불 (벨트에 매달린 보랏빛 불꽃)
+function lantern(c, x, y, t, ph, col) {
+  c.strokeStyle = 'rgba(200,196,240,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y - 9); c.lineTo(x, y); c.stroke();
+  c.beginPath(); c.moveTo(x - 4, y); c.lineTo(x + 4, y); c.lineTo(x + 5, y + 8); c.lineTo(x - 5, y + 8); c.closePath(); inked(c, '#242647', 'rgba(150,130,255,.5)', 1);
+  const f = 1 + Math.sin(t * 9 + ph) * .18;
+  c.save(); c.globalCompositeOperation = 'lighter'; const g = c.createRadialGradient(x, y + 4, 0, x, y + 4, 12 * f); g.addColorStop(0, col + 'cc'); g.addColorStop(1, col + '00');
+  c.fillStyle = g; c.fillRect(x - 13, y - 9, 26, 26); c.restore();
+  c.fillStyle = '#f4f0ff'; c.beginPath(); c.moveTo(x, y + 1.5); c.quadraticCurveTo(x + 3, y + 5, x, y + 7.5); c.quadraticCurveTo(x - 3, y + 5, x, y + 1.5); c.fill();
+}
+
 // ----- 오큘러스 그리기 (발밑 기준) -----
 function drawOculus(c, x, y, face, st = {}) {
-  const t = st.t || 0;
+  const t = st.t || 0, fake = !!st.fake, down = !!st.down;
+  const RIM = st.dim ? (fake ? 'rgba(170,230,255,.95)' : 'rgba(200,188,255,.95)') : fake ? 'rgba(127,216,255,.65)' : 'rgba(150,130,255,.38)', // dim: 암전 속 윤곽 보강
+     SIG = fake ? '#7fd8ff' : VIO, SIG_L = fake ? '#d5f4ff' : '#cfc6ff';
   c.save(); c.translate(x, y);
   if (st.alpha !== undefined) c.globalAlpha *= st.alpha;
   if (st.flash) c.filter = 'brightness(2.2)';
   c.scale(face, 1);
-  const hov = st.down ? 0 : Math.sin(t * 2) * 3;
-  const lean = st.down ? .35 : 0;
-  c.translate(0, -hov); c.rotate(lean);
+  // 후광 (보스 선택 · 대화 초상용): 거대한 눈 문양의 빛무리
+  if (st.portrait) {
+    c.save(); c.globalCompositeOperation = 'lighter';
+    const hg = c.createRadialGradient(0, -78, 4, 0, -78, 72); hg.addColorStop(0, 'rgba(150,130,255,.3)'); hg.addColorStop(1, 'rgba(70,50,200,0)');
+    c.fillStyle = hg; c.fillRect(-80, -150, 160, 160);
+    c.strokeStyle = 'rgba(190,175,255,.28)'; c.lineWidth = 1; for (let i = 0; i < 2; i++) { c.beginPath(); c.arc(0, -78, 32 + i * 16, 0, 6.2832); c.stroke(); }
+    c.restore();
+  }
+  const hov = down ? 0 : Math.sin(t * 2) * 3, br = down ? 0 : Math.sin(t * 1.6) * .012;
+  c.translate(0, -hov); c.rotate(down ? .35 : 0);
+  const sway = Math.sin(t * 2.4) * 3, sway2 = Math.sin(t * 2.4 - .9) * 4;
   // 그림자 연기 (다리 대신)
   for (let i = 0; i < 5; i++) {
     const k = (t * .8 + i / 5) % 1;
-    c.fillStyle = `rgba(30,20,70,${.35 * (1 - k)})`;
-    ell(c, Math.sin(i * 2.1 + t) * 10, -4 + k * 6, 16 + k * 14, 5 + k * 3); c.fill();
+    c.fillStyle = `rgba(36,24,84,${.4 * (1 - k)})`; ell(c, Math.sin(i * 2.1 + t) * 12, -3 + k * 7, 17 + k * 15, 5 + k * 3); c.fill();
   }
-  // 로브
-  const sway = Math.sin(t * 2.4) * 3;
-  const g = c.createLinearGradient(0, -96, 0, 0);
-  g.addColorStop(0, '#26295c'); g.addColorStop(1, NAVY_D);
-  c.fillStyle = g;
-  c.beginPath(); c.moveTo(-12, -80); c.quadraticCurveTo(-20, -40, -22 + sway, -2); c.lineTo(22 + sway, -2); c.quadraticCurveTo(20, -40, 12, -80); c.closePath(); c.fill();
-  // 로브 밑단의 작은 눈 문양
-  for (let i = 0; i < 4; i++) {
-    const ex = -15 + i * 10 + sway * .6, ey = -10;
-    c.fillStyle = '#d9d6e8'; ell(c, ex, ey, 3.2, 1.8); c.fill();
-    c.fillStyle = VIO; ell(c, ex + Math.sin(t * 1.5 + i) * .8, ey, 1.1, 1.1); c.fill();
-  }
-  c.strokeStyle = 'rgba(143,125,255,.5)'; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(-21 + sway, -16); c.lineTo(21 + sway, -16); c.stroke();
-  // 지팡이 (카메라 렌즈 오브) — 휘두를 때는 하데스의 비덴트(두 갈래 창)
-  const sa = st.staff ?? 0; // 0 기본, 1 휘두름
-  c.save(); c.translate(10, -52); c.rotate(-0.15 + sa * 1.9);
-  c.strokeStyle = '#2b2d3c'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(0, 40); c.lineTo(0, -34); c.stroke();
-  if (sa > .05 || st.charge) { // 비덴트의 갈래
-    c.strokeStyle = VIO; c.lineWidth = 3; c.shadowColor = VIO; c.shadowBlur = 10;
-    c.beginPath(); c.moveTo(-9, -38); c.quadraticCurveTo(-10, -52, -6, -62); c.moveTo(9, -38); c.quadraticCurveTo(10, -52, 6, -62); c.moveTo(-9, -38); c.lineTo(9, -38); c.stroke(); c.shadowBlur = 0;
-  }
-  c.fillStyle = '#3a3c52'; ell(c, 0, -40, 9, 9); c.fill();
-  const glow = st.charge ? 1 : .5 + Math.sin(t * 4) * .2;
-  c.fillStyle = '#0b0d22'; ell(c, 0, -40, 6.5, 6.5); c.fill();
-  c.fillStyle = VIO; c.shadowColor = VIO; c.shadowBlur = 16 * glow; ell(c, 0, -40, 3.5 + glow * 1.2, 3.5 + glow * 1.2); c.fill();
-  c.shadowBlur = 0; c.fillStyle = 'rgba(255,255,255,.7)'; ell(c, -1.8, -42, 1.2, 1.2); c.fill();
+  // 등 뒤로 펄럭이는 망토
+  cel(c, () => { c.beginPath(); c.moveTo(-9, -78); c.quadraticCurveTo(-30 + sway2 * .6, -62, -36 + sway2 * 1.6, -26); c.lineTo(-30 + sway2, -10 + Math.sin(t * 3) * 2); c.lineTo(-22, -22); c.quadraticCurveTo(-16, -50, -4, -70); c.closePath(); }, DEEP, face, RIM);
+  // 로브 (끝이 찢긴 밑단)
+  c.save(); c.scale(1, 1 + br);
+  cel(c, () => {
+    c.beginPath(); c.moveTo(-13, -80); c.quadraticCurveTo(-22, -42, -25 + sway * .5, -6);
+    for (let i = 0; i <= 6; i++) c.lineTo(-25 + sway * .5 + i * (50 + sway * .5) / 6, -2 - (i % 2 ? 7 : 0) + Math.sin(t * 2.6 + i * 1.3) * 1.6);
+    c.quadraticCurveTo(22, -42, 13, -80); c.closePath();
+  }, ROBE, face, RIM);
+  // 주름
+  c.lineCap = 'round'; c.strokeStyle = DEEP[1]; c.lineWidth = 1.6;
+  for (const fx of [-8, 7]) { c.beginPath(); c.moveTo(fx * .7, -34); c.quadraticCurveTo(fx + sway * .2, -28, fx * 1.25 + sway * .5, -20); c.stroke(); }
+  c.lineCap = 'butt';
+  // 밑단의 작은 눈 문양 띠
+  c.strokeStyle = 'rgba(150,130,255,.55)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-22 + sway * .5, -18); c.lineTo(22 + sway * .5, -18); c.stroke();
+  for (let i = 0; i < 3; i++) { const ex = -12 + i * 12 + sway * .55, ey = -12; c.fillStyle = PALE[1]; ell(c, ex, ey, 3.3, 1.9); c.fill(); c.fillStyle = SIG; ell(c, ex + Math.sin(t * 1.5 + i) * .8, ey, 1.1, 1.1); c.fill(); }
+  // 허리 띠 + 중앙 문양
+  c.beginPath(); c.moveTo(-14, -42); c.lineTo(14, -42); c.lineTo(15, -36); c.lineTo(-15, -36); c.closePath(); inked(c, DEEP[1], null, 1);
+  c.fillStyle = SIG; c.shadowColor = SIG; c.shadowBlur = 4; c.beginPath(); c.moveTo(0, -43); c.lineTo(4, -39); c.lineTo(0, -35); c.lineTo(-4, -39); c.closePath(); c.fill(); c.shadowBlur = 0;
   c.restore();
-  // 소매 · 팔
-  c.fillStyle = '#20234f'; c.beginPath(); c.moveTo(4, -70); c.quadraticCurveTo(14, -62, 12, -50); c.lineTo(6, -52); c.closePath(); c.fill();
-  // 후드
-  c.fillStyle = NAVY;
-  c.beginPath(); c.moveTo(-15, -76); c.quadraticCurveTo(-16, -100, 2, -112); c.quadraticCurveTo(14, -100, 15, -76); c.closePath(); c.fill();
-  // 어둠의 투구 (하데스의 은신 투구): 후드 위의 뾰족한 어둠의 관
-  c.fillStyle = '#0d0b22'; c.beginPath(); c.moveTo(-9, -106); c.lineTo(-11, -120); c.lineTo(-4, -111); c.lineTo(2, -124); c.lineTo(8, -111); c.lineTo(14, -120); c.lineTo(12, -106); c.closePath(); c.fill();
-  c.strokeStyle = 'rgba(143,125,255,.6)'; c.lineWidth = 1; c.stroke();
-  // 창백한 얼굴 (대부분 가려짐)
-  c.fillStyle = '#05060f'; ell(c, 4, -84, 8, 9); c.fill();
-  c.fillStyle = '#d9d6e8'; c.beginPath(); c.moveTo(-2, -80); c.quadraticCurveTo(5, -73, 11, -80); c.lineTo(9, -76); c.quadraticCurveTo(5, -72, 0, -76); c.closePath(); c.fill();
-  // 후드의 거대한 눈 문양
-  const sig = st.fake ? '#7fd8ff' : VIO;
-  c.fillStyle = '#e8e4ff'; ell(c, 2, -97, 6.5, 3.6); c.fill();
-  c.fillStyle = sig; c.shadowColor = sig; c.shadowBlur = st.fake ? 6 : 14;
-  const look = st.down ? 0 : Math.sin(t * .9) * 1.5;
-  ell(c, 2 + look, -97, 2.4, 2.4); c.fill(); c.shadowBlur = 0;
-  c.strokeStyle = sig; c.lineWidth = 1; c.beginPath(); c.ellipse(2, -97, 9, 5.5, 0, 0, Math.PI * 2); c.stroke();
-  if (st.down) { c.fillStyle = '#05060f'; c.fillRect(-5, -99, 14, 2.5); }
+  // 혼령 등불 (허리에 매달림, 흔들림)
+  if (!down) { lantern(c, -15 + sway * .3, -36, t, 0, fake ? '#7fd8ff' : '#a78bff'); lantern(c, 17 + sway * .3, -35, t, 2, fake ? '#7fd8ff' : '#a78bff'); }
+  // 뒤쪽 팔 (소매 + 창백한 손)
+  const armUp = st.charge ? 1 : 0;
+  cel(c, () => { c.beginPath(); c.moveTo(-8, -74); c.quadraticCurveTo(-22 - armUp * 4, -62 - armUp * 10, -20 - armUp * 6, -50 - armUp * 22 + sway * .3); c.lineTo(-12 - armUp * 6, -46 - armUp * 22); c.quadraticCurveTo(-8, -58, -2, -68); c.closePath(); }, ROBE, face);
+  c.fillStyle = '#e3e0f2'; ell(c, -17 - armUp * 6, -48 - armUp * 22 + sway * .2, 3.2, 4); c.fill(); c.strokeStyle = OUT; c.lineWidth = 1; c.stroke();
+  if (armUp) { c.save(); c.globalCompositeOperation = 'lighter'; const og = c.createRadialGradient(-23, -72, 0, -23, -72, 16); og.addColorStop(0, SIG_L); og.addColorStop(1, 'rgba(120,100,255,0)'); c.fillStyle = og; c.fillRect(-40, -90, 34, 34); c.restore(); }
+  // 어깨 망토 (가시 달린 견갑)
+  cel(c, () => { c.beginPath(); c.moveTo(-18, -74); c.lineTo(-22, -84); c.lineTo(-13, -79); c.lineTo(-8, -88); c.lineTo(0, -78); c.lineTo(8, -88); c.lineTo(13, -79); c.lineTo(22, -84); c.lineTo(18, -74); c.quadraticCurveTo(0, -68, -18, -74); c.closePath(); }, DEEP, face, RIM);
+  c.strokeStyle = 'rgba(227,224,242,.4)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-15, -75); c.quadraticCurveTo(0, -70, 15, -75); c.stroke();
+  // 후드 (뒤로 늘어진 뾰족한 끝)
+  const tip = Math.sin(t * 2.2) * 3;
+  cel(c, () => { c.beginPath(); c.moveTo(-16, -76); c.quadraticCurveTo(-18, -100, -2, -112); c.quadraticCurveTo(-14 + tip * .4, -112, -27 + tip, -104 + tip * .5); c.quadraticCurveTo(-8, -98, 5, -112); c.quadraticCurveTo(17, -104, 16, -78); c.closePath(); }, ROBE, face, RIM);
+  // 후드 안쪽 어둠
+  c.beginPath(); c.ellipse(5, -88, 9.5, 13.5, 0, 0, 6.2832); c.fillStyle = '#04050f'; c.fill(); c.strokeStyle = 'rgba(150,130,255,.5)'; c.lineWidth = 1; c.stroke();
+  // 창백한 가면 (아랫부분만 드러남)
+  cel(c, () => { c.beginPath(); c.moveTo(0, -82); c.quadraticCurveTo(6, -78, 12, -82); c.lineTo(10, -74); c.quadraticCurveTo(5.5, -69, 1, -74); c.closePath(); }, PALE, face, null, 1);
+  c.strokeStyle = 'rgba(40,36,90,.7)'; c.lineWidth = .9; c.beginPath(); c.moveTo(3, -75.5); c.quadraticCurveTo(5.8, -74.2, 8.6, -75.6); c.stroke();
+  // 어둠 속의 가는 눈빛
+  if (!down) { c.fillStyle = SIG_L; c.shadowColor = SIG; c.shadowBlur = 6; c.fillRect(2, -86.5, 3.4, 1.3); c.fillRect(7.6, -86.5, 3.4, 1.3); c.shadowBlur = 0; }
+  // 후드 가장자리의 작은 눈 4개
+  for (let i = 0; i < 4; i++) { const a = -2.7 + i * .6, ex = 5 + Math.cos(a) * 13.5, ey = -88 + Math.sin(a) * 17.5; c.fillStyle = '#e3e0f2'; ell(c, ex, ey, 1.8, 1.1); c.fill(); c.fillStyle = SIG; ell(c, ex + Math.sin(t * 1.4 + i) * .5, ey, .7, .7); c.fill(); }
+  // 이마의 거대한 눈 문양 (빛줄기 + 눈동자)
+  const look = down ? 0 : Math.sin(t * .9) * 1.6;
+  c.save(); c.translate(3, -101);
+  c.strokeStyle = SIG; c.lineWidth = 1; c.shadowColor = SIG; c.shadowBlur = fake ? 4 : 6;
+  for (let i = 0; i < 7; i++) { const a = -Math.PI + i * (Math.PI / 6); c.beginPath(); c.moveTo(Math.cos(a) * 10, Math.sin(a) * 6); c.lineTo(Math.cos(a) * 14, Math.sin(a) * 9); c.stroke(); }
+  c.beginPath(); c.moveTo(-9.5, 0); c.quadraticCurveTo(0, -7.5, 9.5, 0); c.quadraticCurveTo(0, 7.5, -9.5, 0); c.closePath(); c.fillStyle = '#efecff'; c.fill(); c.shadowBlur = 0; c.strokeStyle = SIG; c.lineWidth = 1.2; c.stroke();
+  c.fillStyle = SIG; c.shadowColor = SIG; c.shadowBlur = fake ? 5 : 8; c.beginPath(); c.arc(look, 0, 3.6, 0, 6.2832); c.fill(); c.shadowBlur = 0;
+  c.fillStyle = '#05060f'; c.beginPath(); c.ellipse(look, 0, 1.2, 3, 0, 0, 6.2832); c.fill(); c.fillStyle = 'rgba(255,255,255,.85)'; ell(c, look - 1.3, -1.4, .9, .9); c.fill();
+  if (down) { c.fillStyle = '#05060f'; c.fillRect(-11, -1.6, 22, 3.2); }
+  c.restore();
+  // 어둠의 투구: 후드 위의 뾰족한 관 + 떠 있는 보석
+  cel(c, () => { c.beginPath(); c.moveTo(-9, -108); c.lineTo(-12, -121); c.lineTo(-5, -113); c.lineTo(-1, -127); c.lineTo(4, -114); c.lineTo(9, -125); c.lineTo(11, -112); c.lineTo(15, -120); c.lineTo(13, -106); c.closePath(); }, ['#3a3578', '#201c4c', '#120f30'], face, RIM, 1.2);
+  const gy = -134 + Math.sin(t * 2.6) * 1.6; c.fillStyle = SIG_L; c.shadowColor = SIG; c.shadowBlur = 9; c.beginPath(); c.moveTo(-1, gy - 5); c.lineTo(2.5, gy); c.lineTo(-1, gy + 5); c.lineTo(-4.5, gy); c.closePath(); c.fill(); c.shadowBlur = 0;
+  // 지팡이: 카메라 렌즈 오브 (휘두를 때는 하데스의 비덴트 — 두 갈래 창)
+  const sa = st.staff ?? 0;
+  c.save(); c.translate(29, -50); c.rotate(-0.1 + sa * 1.9);
+  c.strokeStyle = OUT; c.lineWidth = 5; c.beginPath(); c.moveTo(0, 42); c.lineTo(0, -32); c.stroke();
+  c.strokeStyle = '#4a4e74'; c.lineWidth = 3.2; c.stroke();
+  c.strokeStyle = '#7b7ea0'; c.lineWidth = 1; c.beginPath(); c.moveTo(-.8 * face, 41); c.lineTo(-.8 * face, -31); c.stroke();
+  c.strokeStyle = 'rgba(190,185,235,.6)'; c.lineWidth = 1; for (const ry of [-18, 0, 20]) { c.beginPath(); c.moveTo(-2.6, ry); c.lineTo(2.6, ry); c.stroke(); }
+  if (sa > .05 || st.charge) {
+    c.save(); c.shadowColor = SIG; c.shadowBlur = 10; c.lineCap = 'round';
+    c.strokeStyle = OUT; c.lineWidth = 5.6; c.beginPath(); c.moveTo(-9, -38); c.quadraticCurveTo(-10, -52, -6, -64); c.moveTo(9, -38); c.quadraticCurveTo(10, -52, 6, -64); c.moveTo(-9, -38); c.lineTo(9, -38); c.stroke();
+    c.strokeStyle = SIG_L; c.lineWidth = 3; c.beginPath(); c.moveTo(-9, -38); c.quadraticCurveTo(-10, -52, -6, -64); c.moveTo(9, -38); c.quadraticCurveTo(10, -52, 6, -64); c.moveTo(-9, -38); c.lineTo(9, -38); c.stroke(); c.restore();
+  }
+  lens(c, 0, -40, 9.5, { t, f: face, col: SIG, glow: st.charge ? 1.4 : .6 + Math.sin(t * 4) * .3, open: st.charge ? .55 : .42 });
+  c.restore();
+  // 앞쪽 팔 (지팡이를 쥔 소매 + 손)
+  cel(c, () => { c.beginPath(); c.moveTo(4, -74); c.quadraticCurveTo(28, -73, 36 + sway * .2, -50); c.lineTo(22, -46); c.quadraticCurveTo(16, -62, 2, -68); c.closePath(); }, ROBE, face, RIM);
+  c.fillStyle = '#e3e0f2'; ell(c, 29, -50, 4.2, 3.6); c.fill(); c.strokeStyle = OUT; c.lineWidth = 1; c.stroke();
+  // 분신: 지직거리는 신호 노이즈
+  if (fake) { c.save(); c.globalAlpha *= .5; c.fillStyle = 'rgba(127,216,255,.55)'; for (let i = 0; i < 4; i++) { const gy2 = -((t * 60 + i * 31) % 120); c.fillRect(-26, gy2, 52, 1.4); } c.restore(); }
   c.restore(); c.filter = 'none';
 }
 
@@ -106,12 +187,23 @@ class ShadowLance extends Entity {
       c.restore();
       return;
     }
-    const up = clamp(t / .08, 0, 1) * (1 - clamp((t - .35) / .25, 0, 1));
-    c.save(); c.shadowColor = VIO; c.shadowBlur = 18;
+    const up = clamp(t / .08, 0, 1) * (1 - clamp((t - .35) / .25, 0, 1)), fade = 1 - clamp((t - .3) / .3, 0, 1);
+    c.save();
+    // 바닥 균열 + 어둠의 안개
+    c.fillStyle = `rgba(14,8,40,${.55 * fade})`; ell(c, x, y, 40, 7); c.fill();
+    c.strokeStyle = `rgba(170,150,255,${.8 * fade})`; c.lineWidth = 1.6; c.lineCap = 'round';
+    for (let i = 0; i < 7; i++) { const sx = (i - 3) * 13, ex = sx * 1.6, ey = (i % 2 ? 3 : 1.5); c.beginPath(); c.moveTo(x + sx * .3, y); c.lineTo(x + sx, y + 1 + ey * .4); c.lineTo(x + ex, y + ey); c.stroke(); }
+    c.lineCap = 'butt';
+    // 흑요석 파편 (두 면으로 나뉜 가시)
+    c.shadowColor = VIO; c.shadowBlur = 18 * fade;
     const spikes = [[0, 150, 14], [-14, 100, 9], [14, 112, 10], [-24, 60, 7], [24, 70, 7]];
     for (const [ox, h, w] of spikes) {
-      c.fillStyle = '#0d0b22'; c.beginPath(); c.moveTo(x + ox - w, y); c.lineTo(x + ox, y - h * up); c.lineTo(x + ox + w, y); c.closePath(); c.fill();
-      c.strokeStyle = 'rgba(160,140,255,.85)'; c.lineWidth = 1.5; c.stroke();
+      const tx = x + ox + Math.sin(t * 30 + ox) * 1.2, ty = y - h * up;
+      c.beginPath(); c.moveTo(x + ox - w, y); c.lineTo(tx, ty); c.lineTo(x + ox, y); c.closePath(); c.fillStyle = '#0a0820'; c.fill();
+      c.beginPath(); c.moveTo(x + ox, y); c.lineTo(tx, ty); c.lineTo(x + ox + w, y); c.closePath(); c.fillStyle = '#231f5c'; c.fill();
+      c.strokeStyle = 'rgba(200,185,255,.9)'; c.lineWidth = 1.4; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(x + ox - w, y); c.lineTo(tx, ty); c.lineTo(x + ox + w, y); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 1; c.beginPath(); c.moveTo(tx, ty); c.lineTo(x + ox + w * .15, y - h * up * .55); c.stroke();
     }
     c.restore();
   }
@@ -185,23 +277,36 @@ class OculusEye extends Enemy {
       c.moveTo(this.cx, this.cy); c.lineTo(this.cx + Math.cos(this.ang + this.half) * L, this.cy + Math.sin(this.ang + this.half) * L); c.stroke(); c.setLineDash([]);
       c.restore();
     }
-    // 눈 본체
+    // 눈 본체: 케이블 브래킷 · 회전 서보 링 · 금속 하우징 · 렌즈 · REC 표시등
     c.save(); c.globalAlpha = a; c.translate(this.cx, this.cy);
     if (this.flashT > 0) c.filter = 'brightness(2.2)';
-    c.fillStyle = '#2b2d3c'; ell(c, 0, 0, 15, 13); c.fill();
-    c.strokeStyle = '#4b4f6e'; c.lineWidth = 2; c.stroke();
-    c.strokeStyle = '#4b4f6e'; c.beginPath(); c.moveTo(-15, -2); c.lineTo(-22, -8); c.moveTo(15, -2); c.lineTo(22, -8); c.stroke();
+    const hotNow = !this.broken && (this.sees || this.lockT > 0);
+    c.beginPath(); c.moveTo(-5, -11); c.lineTo(5, -11); c.lineTo(3.5, -19); c.lineTo(-3.5, -19); c.closePath(); inked(c, '#3a3c55', null, 1);
+    c.fillStyle = '#9a9dc0'; c.fillRect(-1.2, -20, 2.4, 3);
+    if (!this.broken) { // 서보 링 (천천히 도는 점선)
+      c.save(); c.strokeStyle = hotNow ? 'rgba(255,120,140,.65)' : 'rgba(170,165,230,.5)'; c.lineWidth = 1.6; c.setLineDash([5, 4]); c.lineDashOffset = -G.t * 9;
+      c.beginPath(); c.ellipse(0, 0, 21, 17.5, 0, 0, 6.2832); c.stroke(); c.restore();
+    }
+    // 옆 날개(핀)와 안테나
+    c.strokeStyle = OUT; c.lineWidth = 3.4; c.beginPath(); c.moveTo(-14, -2); c.lineTo(-24, -9); c.moveTo(14, -2); c.lineTo(24, -9); c.stroke();
+    c.strokeStyle = '#5a5d80'; c.lineWidth = 1.8; c.stroke();
+    c.fillStyle = hotNow ? '#ff4d6a' : '#6d70a0'; ell(c, -24, -9.5, 1.6, 1.6); c.fill(); ell(c, 24, -9.5, 1.6, 1.6); c.fill();
+    // 하우징 (둥근 캡슐)
+    cel(c, () => { c.beginPath(); c.ellipse(0, 0, 15.5, 13, 0, 0, 6.2832); }, this.broken ? ['#5a5c7e', '#3a3c5a', '#23243c'] : ['#6c7098', '#44476c', '#272942'], 1, hotNow ? 'rgba(255,100,120,.55)' : 'rgba(150,130,255,.35)', 1.4);
     if (this.broken) {
-      c.strokeStyle = '#ffd27a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(-8, -6); c.lineTo(2, 0); c.lineTo(-3, 5); c.lineTo(8, 8); c.stroke();
+      // 깨진 렌즈 · 균열 · 늘어진 전선 · 스파크
+      lens(c, 0, 0, 9, { t: 0, col: '#4a4a66', glow: 0, open: .3 });
+      c.strokeStyle = '#ffd27a'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-9, -6); c.lineTo(-1, -1); c.lineTo(-5, 4); c.lineTo(5, 7); c.moveTo(-1, -1); c.lineTo(7, -5); c.stroke();
+      c.strokeStyle = '#2a2b3e'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(8, 10); c.quadraticCurveTo(14, 18, 9 + Math.sin(G.t * 5) * 3, 26); c.stroke();
+      if (Math.sin(G.t * 17) > .55) { c.strokeStyle = '#fff4c8'; c.lineWidth = 1; c.beginPath(); c.moveTo(9, 26); c.lineTo(13, 22); c.moveTo(9, 26); c.lineTo(5, 23); c.stroke(); }
+      c.fillStyle = 'rgba(70,70,90,.35)'; for (let i = 0; i < 3; i++) { const k = (G.t * .7 + i / 3) % 1; ell(c, -4 + i * 4 + Math.sin(G.t * 2 + i) * 3, -14 - k * 18, 3 + k * 5, 3 + k * 4); c.fill(); }
     } else {
-      const lx = Math.cos(this.ang) * 4, ly = Math.sin(this.ang) * 4, hot = this.sees || this.lockT > 0;
-      c.fillStyle = '#e8e4ff'; ell(c, lx * .4, ly * .4, 9, 8); c.fill();
-      c.fillStyle = hot ? '#ff4d6a' : VIO; c.shadowColor = c.fillStyle; c.shadowBlur = 12;
-      ell(c, lx, ly, 4.5, 4.5); c.fill(); c.shadowBlur = 0;
-      c.fillStyle = '#05060f'; ell(c, lx, ly, 2, 2); c.fill();
-      // REC 표시등
-      if (Math.sin(G.t * 6 + this.ph) > -.2) { c.fillStyle = '#ff2d4d'; c.shadowColor = '#ff2d4d'; c.shadowBlur = 8; ell(c, -12, -14, 2.6, 2.6); c.fill(); c.shadowBlur = 0; }
-      c.fillStyle = 'rgba(255,255,255,.75)'; c.font = '700 8px sans-serif'; c.fillText('REC', -8, -11);
+      const lx = Math.cos(this.ang) * 3, ly = Math.sin(this.ang) * 3;
+      lens(c, lx * .5, ly * .5, 9.6, { t: G.t, lx, ly, hot: hotNow, glow: hotNow ? 1.5 : .8 + Math.sin(G.t * 3 + this.ph) * .2 });
+      if (hotNow) { c.save(); c.strokeStyle = `rgba(255,77,106,${.5 + .3 * Math.sin(G.t * 14)})`; c.lineWidth = 1.5; c.shadowColor = '#ff4d6a'; c.shadowBlur = 8; c.beginPath(); c.arc(lx * .5, ly * .5, 12.6 + Math.sin(G.t * 14) * .8, 0, 6.2832); c.stroke(); c.restore(); }
+      // REC 표시등 + 글자
+      if (Math.sin(G.t * 6 + this.ph) > -.2) { c.fillStyle = '#ff2d4d'; c.shadowColor = '#ff2d4d'; c.shadowBlur = 9; ell(c, -12, -13, 2.7, 2.7); c.fill(); c.shadowBlur = 0; c.fillStyle = 'rgba(255,255,255,.55)'; ell(c, -12.8, -13.8, .8, .8); c.fill(); }
+      c.fillStyle = 'rgba(255,255,255,.78)'; c.font = '700 7.5px sans-serif'; c.fillText('REC', -8.5, -10.4);
     }
     c.restore(); c.filter = 'none';
   }
@@ -226,7 +331,7 @@ class OculusDecoy extends Enemy {
     this.dead = true; sfx('blink');
     Particles.burst(this.cx, this.cy, 18, { color: '#7fd8ff', glow: true, max: 240 });
   }
-  draw(c) { drawOculus(c, this.cx, this.feet, this.face, { t: this.t + 1.3, alpha: this.alpha * .92, fake: true, charge: this.boss.state === 'decoyHold', flash: this.flashT > 0 }); }
+  draw(c) { drawOculus(c, this.cx, this.feet, this.face, { t: this.t + 1.3, alpha: this.alpha * .92, fake: true, charge: this.boss.state === 'decoyHold', flash: this.flashT > 0, dim: this.boss.dimRim }); }
 }
 
 // ----- 재방송 유령: 카메라가 녹화한 프로메의 최근 동선을 그대로 되짚는다 -----
@@ -294,19 +399,49 @@ class CerberusWave extends Entity {
       c.font = font(14, true); c.textAlign = 'center'; c.fillText('점프!', ex, gy - 126); c.restore();
       return;
     }
-    const x = this.cx0, d = this.dir, run = Math.sin(this.t * 22);
+    const x = this.cx0, d = this.dir, ph = this.t * 22, run = Math.sin(ph);
     c.save(); c.translate(x, gy); c.scale(d, 1);
-    c.shadowColor = VIO; c.shadowBlur = 16;
-    c.fillStyle = '#0d0b22'; ell(c, 0, -26, 50, 20); c.fill();                            // 몸통
-    for (const lx of [-34, -14, 14, 34]) { c.fillRect(lx - 4 + run * (lx > 0 ? 1 : -1) * 6, -14, 8, 14); }   // 다리
-    c.beginPath(); c.moveTo(-50, -30); c.quadraticCurveTo(-72, -40 - run * 4, -62, -20); c.lineTo(-48, -22); c.fill();  // 꼬리
-    for (const [hx, hy] of [[30, -52], [44, -36], [34, -22]]) {                              // 머리 셋
-      c.fillStyle = '#0d0b22'; ell(c, hx, hy, 13, 11); c.fill(); c.beginPath(); c.moveTo(hx + 8, hy - 4); c.lineTo(hx + 24, hy + 2); c.lineTo(hx + 8, hy + 7); c.closePath(); c.fill();
-      c.fillStyle = '#ff4d6a'; c.shadowColor = '#ff4d6a'; ell(c, hx + 3, hy - 3, 2.6, 2.6); c.fill(); c.shadowColor = VIO;
-      c.fillStyle = '#e8e4ff'; c.fillRect(hx + 14, hy + 3, 2, 4); c.fillRect(hx + 18, hy + 3, 2, 4);
-    }
-    c.shadowBlur = 0; c.strokeStyle = 'rgba(143,125,255,.7)'; c.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(-20 + i * 14, -44); c.quadraticCurveTo(-24 + i * 14, -56 - run * 3, -16 + i * 14, -64); c.stroke(); }   // 어둠의 갈기
+    const FUR = '#211d52', FUR_L = '#2f2a6a', HIDE = ['#443d8c', '#2a2562', '#171440'];
+    // 꼬리 불꽃 연기 (뒤로 흩날림)
+    for (let i = 0; i < 5; i++) { const k = (this.t * 3 + i / 5) % 1; c.fillStyle = `rgba(120,90,255,${.35 * (1 - k)})`; ell(c, -58 - k * 40, -34 - k * 14 + Math.sin(ph + i) * 3, 9 * (1 - k) + 2, 5 * (1 - k) + 1.5); c.fill(); }
+    // 다리 (먼 쪽은 어둡게) — 무릎이 접히는 질주
+    const leg = (lx, p, far) => {
+      const sw = Math.sin(ph + p), lift = Math.max(0, Math.cos(ph + p)) * 7, hx = lx, hy = -22, kx = lx + sw * 9 + 2, ky = -11 - lift * .4, px = lx + sw * 17, py = -lift;
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      c.strokeStyle = OUT; c.lineWidth = 11; c.beginPath(); c.moveTo(hx, hy); c.lineTo(kx, ky); c.lineTo(px, py); c.stroke();
+      c.strokeStyle = far ? '#1a1744' : FUR_L; c.lineWidth = 8; c.beginPath(); c.moveTo(hx, hy); c.lineTo(kx, ky); c.lineTo(px, py); c.stroke();
+      c.fillStyle = far ? '#8d89b4' : '#e3e0f2'; c.beginPath(); c.moveTo(px + 4, py); c.lineTo(px + 6, py - 3); c.lineTo(px + 8, py); c.closePath(); c.fill(); // 발톱
+      c.lineCap = 'butt';
+    };
+    leg(-34, 0, true); leg(18, Math.PI, true); leg(-14, Math.PI, false); leg(34, 0, false);
+    // 몸통 + 등의 가시
+    cel(c, () => { c.beginPath(); c.moveTo(-52, -30); c.quadraticCurveTo(-48, -44, -20, -46); c.quadraticCurveTo(8, -50, 26, -44); c.quadraticCurveTo(46, -36, 44, -24); c.quadraticCurveTo(20, -10, -20, -12); c.quadraticCurveTo(-46, -14, -52, -30); c.closePath(); }, HIDE, d, 'rgba(150,130,255,.5)', 1.4);
+    c.fillStyle = FUR; c.strokeStyle = 'rgba(190,175,255,.6)'; c.lineWidth = 1;
+    for (let i = 0; i < 8; i++) { const sx = -44 + i * 11, sy = -44 - Math.sin(i * .7) * 3, hh = 9 + (i % 3) * 3 + run * 1.5; c.beginPath(); c.moveTo(sx - 4, sy + 2); c.lineTo(sx + 1 - run, sy - hh); c.lineTo(sx + 5, sy + 2); c.closePath(); c.fill(); c.stroke(); }
+    // 용암 같은 균열 (불씨빛 룬)
+    c.strokeStyle = '#c4506e'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-28, -32); c.lineTo(-20, -26); c.lineTo(-12, -33); c.moveTo(2, -35); c.lineTo(10, -29); c.stroke();
+    // 목줄 (가시 목걸이)
+    c.fillStyle = '#c9c4e8'; for (let i = 0; i < 5; i++) { c.beginPath(); c.moveTo(24 + i * 3.8, -41 + i * 3.2); c.lineTo(27 + i * 3.8, -46 + i * 3.2); c.lineTo(29 + i * 3.8, -40 + i * 3.2); c.closePath(); c.fill(); }
+    // 머리 셋 (목 + 두개골 + 벌린 턱)
+    const head = (bx, by, hx, hy, i) => {
+      const jaw = .22 + (Math.sin(ph * .5 + i * 2) * .5 + .5) * .22;
+      c.strokeStyle = OUT; c.lineWidth = 12; c.lineCap = 'round'; c.beginPath(); c.moveTo(bx, by); c.quadraticCurveTo((bx + hx) / 2, (by + hy) / 2 - 6, hx, hy); c.stroke();
+      c.strokeStyle = FUR; c.lineWidth = 9; c.beginPath(); c.moveTo(bx, by); c.quadraticCurveTo((bx + hx) / 2, (by + hy) / 2 - 6, hx, hy); c.stroke(); c.lineCap = 'butt';
+      c.save(); c.translate(hx, hy); c.rotate(-.1 + i * .06 + run * .03);
+      // 아래턱
+      c.save(); c.rotate(jaw); c.beginPath(); c.moveTo(-2, 2); c.lineTo(16, 3); c.lineTo(15, 7); c.lineTo(-3, 8); c.closePath(); inked(c, '#1a1744', 'rgba(150,130,255,.4)', 1); c.restore();
+      c.fillStyle = '#f1eff9'; for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(5 + k * 4, 4 + jaw * 8); c.lineTo(6.5 + k * 4, 8 + jaw * 8); c.lineTo(8 + k * 4, 4 + jaw * 8); c.closePath(); c.fill(); }
+      // 두개골 + 주둥이
+      cel(c, () => { c.beginPath(); c.moveTo(-9, -1); c.quadraticCurveTo(-8, -11, 3, -10); c.lineTo(18, -3); c.quadraticCurveTo(19, 1, 15, 3); c.lineTo(-3, 3); c.quadraticCurveTo(-10, 4, -9, -1); c.closePath(); }, HIDE, d, 'rgba(150,130,255,.45)', 1.2);
+      c.fillStyle = '#f1eff9'; for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(7 + k * 3.6, 2.5); c.lineTo(8.6 + k * 3.6, 6); c.lineTo(10 + k * 3.6, 2.5); c.closePath(); c.fill(); }
+      // 귀 · 불씨 눈 · 콧김
+      c.beginPath(); c.moveTo(-6, -8); c.lineTo(-9, -17); c.lineTo(-1, -10); c.closePath(); inked(c, FUR, null, 1);
+      c.fillStyle = '#ff4d6a'; c.shadowColor = '#ff4d6a'; c.shadowBlur = 6; c.beginPath(); c.ellipse(4, -4.5, 2.8, 1.8, -.3, 0, 6.2832); c.fill(); c.shadowBlur = 0;
+      c.fillStyle = 'rgba(255,200,150,.9)'; ell(c, 4.4, -4.8, .8, .8); c.fill();
+      c.fillStyle = `rgba(255,120,90,${.5 + .3 * Math.sin(ph + i)})`; ell(c, 19 + Math.sin(ph * .7 + i) * 2, -1, 2.4, 1.6); c.fill();
+      c.restore();
+    };
+    head(30, -40, 36, -58, 0); head(34, -34, 52, -40, 1); head(30, -28, 41, -22, 2);
     c.restore();
   }
 }
@@ -621,6 +756,7 @@ class Oculus extends Enemy {
       World.lights = L;
     }
   }
+  get dimRim() { return World.dark > .5 && this.state !== 'blackout'; } // blackout 은 숨는 패턴이라 보강하지 않는다
   tryHit(box, dmg) { const p = World.player; if (!this.hitDone && p && overlap(box, p)) { if (p.damage(dmg, this)) this.hitDone = true; } }
 
   draw(c) {
@@ -670,7 +806,7 @@ class Oculus extends Enemy {
       c.restore();
     }
     if (this.alpha > .3) drawShadow(c, this.cx, this.feet, 24);
-    const st = { t: this.t, alpha: this.alpha, staff: this.staff, charge: this.charge, flash: this.flashT > 0, down: this.down };
+    const st = { t: this.t, alpha: this.alpha, staff: this.staff, charge: this.charge, flash: this.flashT > 0, down: this.down, dim: this.dimRim };
     if (this.down) { c.save(); c.translate(0, 10); drawOculus(c, this.cx, this.feet, this.face, st); c.restore(); }
     else drawOculus(c, this.cx, this.feet, this.face, st);
   }
@@ -797,11 +933,14 @@ BOSSES.oculus = {
   desc: '천장의 감시 카메라로 모든 것을 지켜보는 자. 카메라가 살아 있으면 방벽으로 피해가 줄고, 불빛에 오래 비치면 그림자 창이 솟는다. 케르베로스와 스틱스 강을 부린다.',
   stars: 4, theme: 'underground', music: 'boss', spawnX: 1150, color: '#7a7dff',
   cls: () => Oculus,
-  portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawOculus(c, 0, 0, -1, { t: G.t }); c.restore(); },
+  portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s * .8, s * .8); drawOculus(c, 0, 0, -1, { t: G.t, portrait: true }); c.restore(); }, // 카드 높이에 맞춰 약간 줄여 그린다
   intro: [['oculus', '어서 오렴, 프로메. 네가 태어난 날부터 지금까지… 전부 보고 있었단다.'], ['oculus', '이 무대에서 벗어날 수 있다고 생각했니?']],
   outro: [['oculus', '…카메라 너머의 너는, 이렇게 빛나지 않았는데.']],
   level: { oneway: [[380, 440, 180], [1040, 440, 180]] },
 };
-SPK.oculus = { name: '오큘러스', color: '#9ea2ff', head: (c) => drawOculus(c, 0, 88, 1, { t: G.t }) };
+SPK.oculus = { name: '오큘러스', color: '#9ea2ff', head: (c) => { c.save(); c.translate(0, 84.6); c.scale(.85, .85); drawOculus(c, 0, 0, 1, { t: G.t }); c.restore(); } };
+
+// QA 전용: 렌더링 검증용 노출 (게임에서는 정의되지 않는다)
+if (typeof __GFX !== 'undefined') globalThis.__oculusGfx = { drawOculus, lens, ShadowLance, OculusEye, OculusDecoy, CerberusWave, StyxZone, GhostStrike };
 
 })();

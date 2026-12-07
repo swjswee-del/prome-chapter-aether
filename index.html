@@ -68,7 +68,7 @@
   } catch (e) { }
 
   // ----- 스크립트를 순서대로 불러온다 (수정 사항이 캐시에 막히지 않도록 버전 쿼리 추가) -----
-  var files = ['core', 'art', 'ui', 'modules', 'menus', 'world', 'entities', 'themes', 'boss', 'levels', 'bossdefs', 'bosses/lonas', 'bosses/ifes', 'bosses/oculus', 'bosses/argean', 'bosses/lbot', 'bossrush', 'scenes', 'game', 'main'];
+  var files = ['core', 'art', 'art/prome', 'art/npc', 'art/enemy', 'art/helte', 'ui', 'modules', 'menus', 'world', 'entities', 'themes', 'boss', 'levels', 'bossdefs', 'bosses/lonas', 'bosses/ifes', 'bosses/oculus', 'bosses/argean', 'bosses/lbot', 'bossrush', 'scenes', 'game', 'main'];
   var v = Date.now();
   (function next(i) {
     if (i >= files.length) { try { document.getElementById('game').focus(); } catch (e) { } return; }
