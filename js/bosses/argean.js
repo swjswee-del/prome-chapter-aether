@@ -238,10 +238,10 @@
   // ----- 아르제안 그리기 (발밑 기준) -----
   // st: t, sit, cast, spear(0~1), glow, walk, down, kneel, fly, form(0~1), wings, awaken, alpha, flash, portrait
   function drawArgean(c, x, y, face, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.2)', x - 240, y - 280, 480, 340, g => drawArgean(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, form = st.form || 0, sit = !!st.sit, kneel = !!(st.kneel || st.down), fly = !!st.fly;
     c.save(); c.translate(x, y);
     if (st.alpha !== undefined) c.globalAlpha *= st.alpha;
-    if (st.flash) c.filter = 'brightness(2.2)';
     c.scale(face, 1);
     const breath = Math.sin(t * 2.1) * .7, flap = Math.sin(t * 2.2) * 2 + (fly ? Math.sin(t * 7) * 2.5 : 0);
     if (form > 0 && !sit) auraBack(c, t, st.down ? form * .25 : form, st);
@@ -1185,8 +1185,10 @@
       }
       // 순간이동 목표 잔상
       if (this.ghost) {
-        c.save(); c.globalAlpha = .3 + .25 * Math.sin(t * 30); c.filter = 'brightness(1.6) hue-rotate(180deg)';
-        drawArgean(c, this.ghost.x, gy, World.player && World.player.cx > this.ghost.x ? 1 : -1, { t, spear: 0 }); c.restore(); c.filter = 'none';
+        c.save(); c.globalAlpha = .3 + .25 * Math.sin(t * 30);
+        const gx = this.ghost.x, gf = World.player && World.player.cx > gx ? 1 : -1;
+        drawFiltered(c, 'brightness(1.6) hue-rotate(180deg)', gx - 240, gy - 280, 480, 340, g => drawArgean(g, gx, gy, gf, { t, spear: 0 }));
+        c.restore();
       }
       // 옥좌 + 본체
       if (!this.phase2 || (this.state === 'transition' && this.throneOn)) {

@@ -155,7 +155,7 @@ const TitleScene = {
       const k = kinds[md.row];
       if (Input.hit('left')) { Audio2.setVol(k, clamp(Math.round((Audio2.vol[k] - .05) * 100) / 100, 0, 1)); sfx('blip'); }
       if (Input.hit('right')) { Audio2.setVol(k, clamp(Math.round((Audio2.vol[k] + .05) * 100) / 100, 0, 1)); sfx('blip'); }
-    } else if (md.t > .2 && (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyZ'])) { this.modal = null; sfx('close'); return; }
+    } else if (md.t > .2 && (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyF'])) { this.modal = null; sfx('close'); return; }
     // 마우스
     const m = Input.mouse;
     for (let r = 0; r < 2; r++) {
@@ -506,10 +506,11 @@ const EndingScene = {
     c.lineTo(W, H); c.closePath(); c.fill();
     // 제니스를 올려다보는 프로메와 테우스
     c.save(); c.translate(300, 600); c.scale(1.4, 1.4);
-    c.filter = 'brightness(.55)';
-    drawProme(c, 0, 0, 1, { t });
-    drawTeus(c, 34, -74 + Math.sin(t * 2.2) * 4, t, { face: 1 });
-    c.restore(); c.filter = 'none';
+    drawFiltered(c, 'brightness(.55)', -90, -150, 200, 180, g => {
+      drawProme(g, 0, 0, 1, { t });
+      drawTeus(g, 34, -74 + Math.sin(t * 2.2) * 4, t, { face: 1 });
+    });
+    c.restore();
 
     // 텍스트
     c.textAlign = 'center';

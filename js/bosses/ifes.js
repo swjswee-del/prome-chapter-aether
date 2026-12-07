@@ -186,10 +186,10 @@
   // ----- 이페스 그리기 (발밑 중앙 기준) -----
   // 지켜야 할 기하: 의수 피벗 (10,-40), 렌치 고리 중심 = 피벗에서 회전각 ang 방향으로 46 (에너지선 시작점 tip 과 일치)
   function drawIfes(c, x, y, face, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.2)', x - 130, y - 180, 260, 220, g => drawIfes(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, g = st.gesture || 0, lc = st.linkColor || '#ff8a4d', down = !!st.down;
     const br = down ? 0 : Math.sin(t * 2.2) * .7, sway = Math.sin(t * 2) * 1.6;
     c.save(); c.translate(x, y);
-    if (st.flash) c.filter = 'brightness(2.2)';
     c.scale(face, 1);
     if (down) { c.translate(0, 10); c.rotate(-.18); }
     // 화로 불빛이 만드는 아래쪽 따뜻한 림라이트용 바닥 그림자
@@ -302,11 +302,11 @@
   // ----- 강화 판도라 그리기: 창백한 강판 + 건메탈 관절 + 붉은 바이저, 황금 강화 장식(탈로스) -----
   // 발밑 중앙 기준, face 방향 (몸 높이 약 74)
   function drawUnit(c, face, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.4)', -90, -130, 180, 160, g => drawUnit(g, face, { ...st, flash: false }));
     const t = st.t || 0, dead = !!(st.downed || st.off), lc = st.linkColor || null, core = dead ? '#2a2c32' : (lc || '#ff3d4f');
     const gold = dead ? '#6a5a30' : '#e0b84a', steel = dead ? '#6a707c' : '#d4dae6', steelS = dead ? '#4a4f5a' : '#aab2c0', gun = dead ? '#2a2d34' : '#434955';
     const walk = st.walk ? Math.sin(t * 10) : 0, bob = st.walk ? Math.abs(Math.sin(t * 10)) * 1.6 : Math.sin(t * 2) * .5, sh = st.charge ? Math.sin(t * 60) * .7 : 0;
     c.save(); c.scale(face, 1); c.translate(sh, 0);
-    if (st.flash) c.filter = 'brightness(2.4)';
     // 뒤쪽 팔 (집게)
     const bk = st.walk ? -walk * 3 : 0;
     shaded(c, c2 => rr(c2, -22 + bk, -50 - bob, 7, 18, 3), gun, [-22, -50, -15, -32]);

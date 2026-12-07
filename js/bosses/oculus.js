@@ -61,12 +61,12 @@ function lantern(c, x, y, t, ph, col) {
 
 // ----- 오큘러스 그리기 (발밑 기준) -----
 function drawOculus(c, x, y, face, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.2)', x - 130, y - 190, 260, 230, g => drawOculus(g, x, y, face, { ...st, flash: false }));
   const t = st.t || 0, fake = !!st.fake, down = !!st.down;
   const RIM = st.dim ? (fake ? 'rgba(170,230,255,.95)' : 'rgba(200,188,255,.95)') : fake ? 'rgba(127,216,255,.65)' : 'rgba(150,130,255,.38)', // dim: 암전 속 윤곽 보강
      SIG = fake ? '#7fd8ff' : VIO, SIG_L = fake ? '#d5f4ff' : '#cfc6ff';
   c.save(); c.translate(x, y);
   if (st.alpha !== undefined) c.globalAlpha *= st.alpha;
-  if (st.flash) c.filter = 'brightness(2.2)';
   c.scale(face, 1);
   // 후광 (보스 선택 · 대화 초상용): 거대한 눈 문양의 빛무리
   if (st.portrait) {
@@ -278,7 +278,7 @@ class OculusEye extends Enemy {
     }
     // 눈 본체: 케이블 브래킷 · 회전 서보 링 · 금속 하우징 · 렌즈 · REC 표시등
     c.save(); c.globalAlpha = a; c.translate(this.cx, this.cy);
-    if (this.flashT > 0) c.filter = 'brightness(2.2)';
+    const body = c => {
     const hotNow = !this.broken && (this.sees || this.lockT > 0);
     c.beginPath(); c.moveTo(-5, -11); c.lineTo(5, -11); c.lineTo(3.5, -19); c.lineTo(-3.5, -19); c.closePath(); inked(c, '#3a3c55', null, 1);
     c.fillStyle = '#9a9dc0'; c.fillRect(-1.2, -20, 2.4, 3);
@@ -307,7 +307,9 @@ class OculusEye extends Enemy {
       if (Math.sin(G.t * 6 + this.ph) > -.2) { c.fillStyle = '#ff2d4d'; c.shadowColor = '#ff2d4d'; c.shadowBlur = 9; ell(c, -12, -13, 2.7, 2.7); c.fill(); c.shadowBlur = 0; c.fillStyle = 'rgba(255,255,255,.55)'; ell(c, -12.8, -13.8, .8, .8); c.fill(); }
       c.fillStyle = 'rgba(255,255,255,.78)'; c.font = '700 7.5px sans-serif'; c.fillText('REC', -8.5, -10.4);
     }
-    c.restore(); c.filter = 'none';
+    };
+    if (this.flashT > 0) drawFiltered(c, 'brightness(2.2)', -50, -50, 100, 100, body); else body(c);
+    c.restore();
   }
 }
 

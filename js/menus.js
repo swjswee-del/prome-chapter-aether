@@ -13,7 +13,7 @@ UI.updateChoice = function (dt) {
   const n = ch.options.length;
   if (Input.hit('left') || Input.hit('up')) { ch.sel = (ch.sel + n - 1) % n; sfx('hover'); }
   if (Input.hit('right') || Input.hit('down')) { ch.sel = (ch.sel + 1) % n; sfx('hover'); }
-  if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyZ'] || Input.pressed['KeyE']) { ch.result = ch.sel; sfx('confirm'); return; }
+  if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyF']) { ch.result = ch.sel; sfx('confirm'); return; }
   // 마우스: 올리면 선택, 클릭하면 결정
   const m = Input.mouse;
   for (let i = 0; i < n; i++) {
@@ -70,7 +70,7 @@ UI.updatePause = function (dt) {
   if (p.sub === 'confirm') {
     if (Input.hit('left') || Input.hit('right')) { p.yes = !p.yes; sfx('hover'); }
     if (Input.hit('back')) { p.sub = null; sfx('close'); return; }
-    if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyZ']) {
+    if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyF']) {
       if (!p.yes) { p.sub = null; sfx('close'); return; }
       sfx('confirm'); this.pause = null;
       Script.cancel(); this.reset(); this.fade = 0; World.player = null;
@@ -81,7 +81,7 @@ UI.updatePause = function (dt) {
   if (p.t > .15 && Input.hit('back')) { this.closePause(); return; }
   if (Input.hit('up')) { p.sel = (p.sel + n - 1) % n; sfx('hover'); }
   if (Input.hit('down')) { p.sel = (p.sel + 1) % n; sfx('hover'); }
-  if (p.t > .15 && (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyZ'])) {
+  if (p.t > .15 && (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyF'])) {
     const it = p.items[p.sel]; sfx('confirm');
     if (it === '계속하기') this.closePause();
     else if (it === '설정') { p.sub = 'settings'; p.row = 0; }
@@ -118,9 +118,9 @@ UI.drawPause = function (c) {
     });
     c.fillStyle = 'rgba(207,239,255,.6)'; c.font = font(14); c.fillText('↑ ↓ 항목    ← → 조절    Esc 돌아가기', W / 2, H - 40);
   } else if (p.sub === 'controls') {
-    const rows = [['← →', '이동'], ['Space', '점프 · 공중에서 한 번 더 = 더블 점프(부츠 업그레이드)'], ['Space 꾹', '활공 (나르텍스)'], ['↓ + Space', '공중 발판에서 아래로 내려가기'], ['Shift', '대시 (무적 시간)'], ['Z', '근접 공격 3콤보'], ['X', '원거리 사격 (집중 후 자동 발사)'], ['E', '상호작용 · 모듈 창 (← →로 계열 전환)'], ['↑ ↓', '사다리'], ['Esc', '일시정지']];
+    const rows = [['← →', '이동'], ['D · Space', '점프 · 공중에서 한 번 더 = 더블 점프(부츠 업그레이드)'], ['D 꾹', '활공 (나르텍스)'], ['↓ 꾹', '지상에서 엎드리기 (낮게 지나가는 공격을 피함)'], ['↓ + D', '공중 발판에서 아래로 내려가기'], ['Shift', '대시 (무적 시간)'], ['A', '근접 공격 3콤보'], ['S', '원거리 사격 (집중 후 자동 발사)'], ['F', '상호작용 · 대화 · 모듈 장착 선택'], ['E', '모듈 창 (← →로 계열 전환)'], ['↑ ↓', '사다리'], ['Esc', '일시정지']];
     rows.forEach(([k, d], i) => {
-      const y = 230 + i * 42;
+      const y = 214 + i * 35;
       const kw = Math.max(44, c.measureText(k).width + 22);
       drawKey(c, W / 2 - 60 - kw, y - 20, k, kw);
       c.textAlign = 'left'; c.fillStyle = '#e8fdff'; c.font = font(17); c.fillText(d, W / 2 - 40, y);

@@ -457,12 +457,28 @@ function _prPose(st, t, face) {
       P.trail = { pts, a: clamp(1 - Math.abs(p - .42) / .3, 0, 1), step };
     }
   }
-  // --- 피격 경련
-  const fl = st.flinch || 0;
+  // --- 엎드리기 (↓): 서 있는 포즈에서 웅크린 포즈로 st.crouch(0..1) 만큼 섞는다. 공격·조준·사격·대시·공중·사다리가 우선.
+  const ck = (groundIdle && !atk && aim === null && !st.shoot && !(st.dash > 0)) ? clamp(st.crouch || 0, 0, 1) : 0;
+  if (ck > 0) {
+    const lr = (a, b) => a + (b - a) * ck, LT = 1.2, BXT = -6, BYT = 18.5, cs = Math.cos(-LT), sn = Math.sin(-LT);
+    const w2u = (wx, wy) => { const rx = wx - BXT, ry = wy + 28 - BYT; return [rx * cs - ry * sn, rx * sn + ry * cs - 28]; }; // 세계(발밑 기준) → 상체 좌표
+    const hT = w2u(10, -3.6), fT = w2u(3, -3.4), gT = w2u(12, -25);
+    P.crK = ck; P.by0 = P.by;
+    P.by = lr(P.by, BYT + P.breath * .5); P.bx = lr(P.bx, BXT); P.lean = lr(P.lean, LT); P.twist = lr(P.twist, 0);
+    P.headRot = lr(P.headRot, -.85); P.hdx = lr(P.hdx, 3); P.hdy = lr(P.hdy, 4); P.headScale = 1 - .2 * ck;
+    P.hs *= 1 - ck; P.hv = lr(P.hv, 0); P.skirt = lr(P.skirt, .55); P.sway = lr(P.sway, 0); P.lift = lr(P.lift, 0);
+    P.fF.x = lr(P.fF.x, 7); P.fF.y = lr(P.fF.y, 0); P.fF.toe = lr(P.fF.toe, 0); P.fB.x = lr(P.fB.x, -6); P.fB.y = lr(P.fB.y, 0); P.fB.toe = lr(P.fB.toe, 0);
+    // 나르텍스는 등에 눕혀 멘다 (손 → 등으로 보간), 두 손은 지면을 짚는다
+    P.wepOrigin = { x: lr(P.hand.x, gT[0]), y: lr(P.hand.y, gT[1]) }; P.wep.a = lr(P.wep.a, -Math.PI - .2 - LT); P.wep.len = lr(P.wep.len, 38); P.wep.charge = false; P.wep.flip = ck > .5; // 어깨 너머 뒤로 돌려 멘다
+    P.hand.x = lr(P.hand.x, hT[0]); P.hand.y = lr(P.hand.y, hT[1]); P.far.x = lr(P.far.x, fT[0]); P.far.y = lr(P.far.y, fT[1]);
+    P.sh.y = lr(P.sh.y, -35);
+  }
+  // --- 피격 경련 (엎드린 중에는 몸을 세우거나 손을 드는 동작을 줄인다)
+  const fl = st.flinch || 0, fk = fl * (1 - ck);
   if (fl > 0) {
-    P.lean -= .34 * fl; P.bx -= 3 * fl; P.hdx -= 2 * fl; P.headRot -= .22 * fl; P.hs += 4 * fl; P.hv += 4 * fl;
+    P.lean -= .34 * fk; P.bx -= 3 * fk; P.hdx -= 2 * fk; P.headRot -= .22 * fk; P.hs += 4 * fl; P.hv += 4 * fl;
     P.eyes = 'ouch'; P.mouth = 'ouch'; P.brow = -.9; P.skirt = Math.max(P.skirt, .8 * fl);
-    if (!atk && aim === null) { P.hand.x = 7; P.hand.y = -42 * fl + P.hand.y * (1 - fl); P.far.y = -44 * fl + P.far.y * (1 - fl); P.far.x = -6; }
+    if (!atk && aim === null) { P.hand.x = 7 * fk + P.hand.x * (1 - fk); P.hand.y = -42 * fk + P.hand.y * (1 - fk); P.far.y = -44 * fk + P.far.y * (1 - fk); P.far.x = -6 * fk + P.far.x * (1 - fk); }
   }
   // 착지 스쿼시
   P.squash = st.land || 0;
@@ -493,11 +509,14 @@ function drawProme(c, x, y, face, st) {
     for (const f of [P.fF, P.fB]) { const L = 7 + 8 * P.jets + Math.sin(t * 40 + f.x) * 2; const g = c.createLinearGradient(0, f.y, 0, f.y + L); g.addColorStop(0, 'rgba(120,255,255,.9)'); g.addColorStop(1, 'rgba(60,150,255,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(f.x - 1, f.y); c.lineTo(f.x + 5.6, f.y); c.lineTo(f.x + 2.4, f.y + L); c.closePath(); c.fill(); }
     c.restore();
   }
-  const waistY = -28 + by * .6;
+  const crK = P.crK || 0, waistY = -28 + (crK ? P.by0 : by) * .6;
   // --- 뒤쪽 머리카락 (상체 좌표)
   const upper = () => { c.translate(bx, -28 + by); c.rotate(P.lean); c.translate(0, 28); };
   c.save(); upper();
-  _prBackHair(c, P.hdx, -50 + P.hdy, P.hs, P.hv, t);
+  if (crK) { // 머리카락은 중력 방향으로 늘어뜨리고 길이를 줄여 등/바닥에 얹는다
+    c.translate(P.hdx, -50 + P.hdy); c.rotate(-P.lean * .7 * crK); c.scale(P.headScale, P.headScale * (1 - .62 * crK));
+    _prBackHair(c, 0, 0, P.hs, P.hv, t);
+  } else _prBackHair(c, P.hdx, -50 + P.hdy, P.hs, P.hv, t);
   c.restore();
   // --- 다리
   const hipY = -17 + by * .5;
@@ -505,6 +524,7 @@ function drawProme(c, x, y, face, st) {
   _prLeg(c, 3.6 + bx * .6, hipY, P.fF.x + bx * .2, P.fF.y, P.fF.toe, st.boots, false, t);
   // --- 치마 · 허리 파우치
   c.save(); c.translate(bx * .6, 0);
+  if (crK) { c.translate(0, 3 * crK); c.scale(1, 1 - .4 * crK); } // 치마를 허리 높이에 맞춰 눌러 내린다
   _prSkirt(c, waistY, P.skirt, P.sway, P.lift, t);
   c.restore();
   // --- 상체
@@ -523,7 +543,7 @@ function drawProme(c, x, y, face, st) {
   if (!P.canopy) {
     const wo = P.wepOrigin || { x: P.hand.x, y: P.hand.y };
     if (!P.wep.onBack) {
-      c.save(); c.translate(wo.x, wo.y); c.rotate(P.wep.a); drawNartexGun(c, { len: P.wep.len, flash: P.wep.flash, charge: P.wep.charge, scope: P.wep.scope, t }); c.restore();
+      c.save(); c.translate(wo.x, wo.y); c.rotate(P.wep.a); if (P.wep.flip) c.scale(1, -1); drawNartexGun(c, { len: P.wep.len, flash: P.wep.flash, charge: P.wep.charge, scope: P.wep.scope, t }); c.restore();
     }
     _prArm(c, P.sh.x, P.sh.y, P.hand.x, P.hand.y, false);
   } else {
@@ -532,7 +552,9 @@ function drawProme(c, x, y, face, st) {
   // 근접 3타 충격 연기 / 저격 총구 연기
   if (P.puff > 0) _prPuff(c, P, t);
   // 머리
+  if (crK) { c.save(); c.translate(P.hdx, -50 + P.hdy); c.scale(P.headScale, P.headScale); c.translate(-P.hdx, -(-50 + P.hdy)); }
   _prHead(c, P.hdx, -50 + P.hdy, P, t);
+  if (crK) c.restore();
   c.restore();
   c.restore();
 }

@@ -64,7 +64,7 @@ const World = {
     Particles.update(dt);
     // 카메라: 플레이어 추적, 맵 끝에서는 추적 정지 (카메라 바운드)
     const p = this.player;
-    let tx = p.cx - W / 2 + p.face * 60, ty = p.cy - H * .58;
+    let tx = p.cx - W / 2 + p.face * 60, ty = p.cy - (p.crouch ? (PLAYER_H - CROUCH_H) / 2 : 0) - H * .58; // 엎드려도 화면이 내려가지 않게
     if (this.camLock) { tx = this.camLock.x; ty = this.camLock.y ?? ty; }
     tx = clamp(tx, 0, Math.max(0, this.lv.w - W)); ty = clamp(ty, 0, Math.max(0, this.lv.h - H));
     const k = 1 - Math.pow(.004, dt);
@@ -157,7 +157,7 @@ const World = {
       c.fillStyle = p.hp <= 3 ? '#ff5d6c' : '#ff8a93'; rrect(c, 74, H - 56, Math.max(14, hpw), 14, 7); c.fill();
       c.font = font(12, true); c.fillStyle = '#fff'; c.fillText('HP', 78, H - 30);
       // 원거리 공격 종류 (쿨타임은 캐릭터 주위 링으로 표시)
-      c.fillStyle = '#cfefff'; c.font = font(11); c.fillText(Mods.has('spread') ? 'X 확산탄' : 'X 저격 관통탄', 220, H - 30);
+      c.fillStyle = '#cfefff'; c.font = font(11); c.fillText(Mods.has('spread') ? 'S 확산탄' : 'S 저격 관통탄', 220, H - 30);
     }
     // 장착 모듈 슬롯
     if (Mods.owned.length) {

@@ -10,12 +10,12 @@
 
   // ---------- 로나스 그리기 (발밑 기준) ----------
   function drawLonas(c, x, y, face, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2)', x - 130, y - 170, 260, 210, g => drawLonas(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, n = st.night || 0;
     const hair = mix('#f6d77a', '#cfdcf2', n), hairD = mix('#d9b354', '#9fb2d6', n);
     const robe = mix('#fbf7ec', '#e2e9f6', n), trim = mix('#e2b84a', '#a9c2ec', n), trimD = mix('#b8892c', '#7f98c4', n);
     c.save(); c.translate(x, y);
     if (st.alpha !== undefined) c.globalAlpha *= st.alpha;
-    if (st.flash) c.filter = 'brightness(2)';
     c.scale(face, 1);
     if (st.down) { c.translate(0, 10); c.rotate(-.12); }
     const sway = Math.sin(t * 2.4) * 3 + (st.run ? -4 : 0);

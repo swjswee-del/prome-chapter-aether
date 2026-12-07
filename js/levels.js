@@ -139,7 +139,7 @@ SCRIPTS.A1 = async () => {
   UI.cinemaTarget = 0;
   await UI.infoBox({ title: '테우스', en: 'Teus', icon: teusIcon, body: '아다마스의 엘륨이 만든 AI 로봇 길잡이.\n프로메의 곁을 떠다니며 길을 안내하고, 중요한 물건을 스캔해 알려준다.' });
   await say('teus', '일단 회의장 안쪽으로 가 보자.');
-  UI.hint = [['← →', '이동'], ['E', '가까이에서 대화'], ['Esc', '일시정지']];
+  UI.hint = [['← →', '이동'], ['F', '가까이에서 대화'], ['Esc', '일시정지']];
   Script.run(async () => { await wait(1.2); UI.bubble(T(), '가기 전에 친구들한테 말을 걸어 봐도 좋아! 가까이 가서 E!', 4.5); });
   wrongWayWatcher(1500);
   await goEdge('left', 'B1');
@@ -155,7 +155,7 @@ SCRIPTS.B1 = async () => {
   for (let i = 0; i <= 20; i++) { T().light = i / 20 * (i % 6 === 3 ? .3 : 1); await wait(.03); }
   T().light = 1; sfx('beep'); T().follow();
   await say('prome', '일단 더 들어가 볼까?');
-  lock(false); arrow('left'); UI.hint = [['← →', '이동'], ['Space', '점프']];
+  lock(false); arrow('left'); UI.hint = [['← →', '이동'], ['D', '점프']];
   // 발판 끝 근처 도달 → 그 자리 정지
   await until(() => P().x < 1170);
   arrow(null); lock(true);
@@ -165,10 +165,10 @@ SCRIPTS.B1 = async () => {
   await say('prome', '아래에서 강한 바람이 불어오는 것 같아.');
   await say('teus', '나 이해했어! 프로메! 나르텍스를 사용해!');
   await say('prome', '무기..?');
-  await UI.infoBox({ title: '활공', en: 'Glide · Nartex', extraH: 20, icon: keyIcon([{ l: 'Space', w: 74 }, { arrow: true }, { l: 'Space 꾹', w: 96, on: true }]),
-    body: '점프한 뒤 공중에서 점프키(Space)를 한 번 더 눌러 꾹 누르고 있으면 나르텍스를 펼쳐 천천히 활공합니다.\n상승 기류 위에서 활공하면 위로 떠오릅니다.' });
+  await UI.infoBox({ title: '활공', en: 'Glide · Nartex', extraH: 20, icon: keyIcon([{ l: 'D', w: 54 }, { arrow: true }, { l: 'D 꾹', w: 76, on: true }]),
+    body: '점프한 뒤 공중에서 점프키(D 또는 Space)를 한 번 더 눌러 꾹 누르고 있으면 나르텍스를 펼쳐 천천히 활공합니다.\n상승 기류 위에서 활공하면 위로 떠오릅니다.' });
   await say('teus', '러셀! 점프!');
-  lock(false); UI.hint = [['Space', '점프'], ['Space 꾹', '활공']];
+  lock(false); UI.hint = [['D', '점프'], ['D 꾹', '활공']];
   UI.quest = { text: '활공으로 비행선 패스키 얻기' };
   await until(() => G.flags.passkey);
   UI.quest = null;
@@ -267,7 +267,7 @@ SCRIPTS.D1 = async () => {
   // D_03 점프
   lock(true); await wait(.4);
   await say('teus', '이번엔 점프! 타이밍만 맞추면 돼.');
-  lock(false); UI.hint = [['Space', '점프']];
+  lock(false); UI.hint = [['D', '점프']];
   n = 0; UI.quest = { text: '점프로 투사체 피하기', n, max: 3 };
   while (n < 3) {
     sfx('warn');
@@ -282,7 +282,7 @@ SCRIPTS.D1 = async () => {
   lock(true); await wait(.4);
   await say('teus', '저기 박스를 열어보면 크리온이 준비한 선물이 있다고 하던데, 열어볼래?');
   const box = World.add(new Pickup(300, GY - 20, 'box', { onTake: () => { G.flags.boots = true; Mods.give('swift'); UI.toast('부츠 업그레이드', '이제 언제든 공중에서 한 번 더 점프할 수 있다'); } }));
-  lock(false); arrow('left'); UI.hint = [['E', '상호작용']];
+  lock(false); arrow('left'); UI.hint = [['F', '상호작용']];
   await until(() => box.taken);
   arrow(null); lock(true); await wait(.8);
   await say('teus', '크리온이 네 부츠를 업그레이드해 줬어! 펄스 엔진을 부츠에 아예 심어 놔서, 이제부터는 언제든 공중에서 한 번 더 밟을 수 있어.');
@@ -291,24 +291,24 @@ SCRIPTS.D1 = async () => {
   UI.quest = { text: '모듈 창(E)에서 질주 부츠 모듈 장착' };
   while (!Mods.has('swift')) {
     await until(() => UI.modules);
-    UI.hint = [['← →', '계열'], ['↑↓', '선택'], ['E', '장착'], ['Esc', '닫기']];
+    UI.hint = [['← →', '계열'], ['↑↓', '선택'], ['F', '장착'], ['E', '닫기']];
     await until(() => !UI.modules);
-    if (!Mods.has('swift')) { UI.bubble(T(), '모듈 창에서 E를 눌러 장착해야 해!', 2.4); UI.hint = [['E', '모듈 창']]; }
+    if (!Mods.has('swift')) { UI.bubble(T(), '모듈 창에서 F를 눌러 장착해야 해!', 2.4); UI.hint = [['E', '모듈 창']]; }
   }
   UI.quest = null; UI.hint = null; lock(true);
-  await UI.infoBox({ title: '모듈 (1/3)', en: 'Module', body: '모듈은 프로메의 장비에 끼워 새로운 능력을 얻는 장치입니다.\n모듈 창(E)에서 ← →로 계열(공격·보조·이동)을 바꾸고, ↑ ↓로 고른 뒤 E로 장착합니다.\n모듈 창은 언제든지 E로 열 수 있습니다.' });
+  await UI.infoBox({ title: '모듈 (1/3)', en: 'Module', body: '모듈은 프로메의 장비에 끼워 새로운 능력을 얻는 장치입니다.\n모듈 창(E)에서 ← →로 계열(공격·보조·이동)을 바꾸고, ↑ ↓로 고른 뒤 F로 장착합니다.\n모듈 창은 언제든지 E로 열 수 있습니다.' });
   await UI.infoBox({ title: '모듈 (2/3)', en: 'Module Type', wait: .8, body: '빨간색은 [공격], 초록색은 [보조], 파란색은 [이동] 계열입니다.\n같은 계열은 하나씩만 장착할 수 있고, 장착을 바꾼 모듈은 스테이지를 하나 클리어한 뒤에 다시 바꿀 수 있습니다.' });
   await UI.infoBox({ title: '모듈 (3/3)', en: 'How to get', wait: .8, body: '모듈은 게임을 진행하며 얻을 수 있습니다.\n중간 보스를 쓰러뜨리거나, 데미우르고스의 도면을 손에 넣으면 테우스가 새로운 모듈을 만들어 줍니다.' });
   await say('teus', '이번엔 업그레이드한 부츠를 시험해 보자. 내가 발판을 만들어 줄 테니까 두 번 점프해서 저기에 올라가 봐!');
   sfx('open');
   World.oneway.push({ x: 640, y: 480, w: 150, h: 14 }, { x: 880, y: 300, w: 180, h: 14, goal: true });
   UI.flash('#5ff3ff', .3);
-  lock(false); arrow('right'); UI.hint = [['Space', '점프'], ['Space ×2', '더블 점프'], ['↓ + Space', '발판 아래로']];
+  lock(false); arrow('right'); UI.hint = [['D', '점프'], ['D ×2', '더블 점프'], ['↓ + D', '발판 아래로']];
   UI.quest = { text: '더블 점프로 빛나는 발판에 오르기' };
   await until(() => P().onGround && Math.abs(P().feet - 300) < 3 && P().cx > 880);
   arrow(null); UI.quest = null; sfx('clear');
   await say('teus', '좋아! 그렇게 높은 곳에서는 활공을 해서 천천히 내려와 봐!');
-  UI.hint = [['Space 꾹', '활공']];
+  UI.hint = [['D 꾹', '활공']];
   await until(() => P().onGround && P().feet >= GY - 2);
   World.oneway = World.oneway.filter(o => !o.goal && o.x !== 640);
 
@@ -317,7 +317,7 @@ SCRIPTS.D1 = async () => {
   await say('teus', '자, 이번엔 전투야! 복제한 판도라 데이터로 훈련용 에너미를 소환해 줄게. 붙어 보자!');
   const dm = World.add(new Dummy(1150, GY));
   P().stat.combo3 = 0;
-  lock(false); UI.hint = [['Z', '공격 (연타 3콤보)']];
+  lock(false); UI.hint = [['A', '공격 (연타 3콤보)']];
   UI.quest = { text: '훈련용 에너미에게 기본 공격 3콤보', n: 0, max: 1 };
   await until(() => P().stat.combo3 >= 1);
   UI.quest.n = 1; sfx('clear'); dm.dead = true; Particles.burst(dm.cx, dm.cy, 30, { color: '#5ff3ff', glow: true });
@@ -329,7 +329,7 @@ SCRIPTS.D1 = async () => {
   const spawn3 = () => [1000, 1090, 1180].map(x => World.add(new Dummy(x, GY, 1)));
   let ds = spawn3();
   P().stat.pierce = 0;
-  lock(false); UI.hint = [['X', '저격 (집중 후 자동 발사)']];
+  lock(false); UI.hint = [['S', '저격 (집중 후 자동 발사)']];
   UI.quest = { text: '관통탄으로 훈련용 에너미 3기 동시 타격' };
   while (P().stat.pierce < 3) {
     await until(() => P().stat.pierce >= 3 || ds.every(d => d.dead));
@@ -402,7 +402,7 @@ SCRIPTS.A3 = async () => {
 // --- 8씬: 복도 (TUTO_C_03) ---
 SCRIPTS.C3 = async () => {
   UI.bubble(T(), '이번엔 진짜 빠져나가야 해!', 2.5);
-  UI.quest = { text: '본부 밖으로 탈출' }; UI.hint = [['← →', '이동'], ['Space', '잔해 넘기']];
+  UI.quest = { text: '본부 밖으로 탈출' }; UI.hint = [['← →', '이동'], ['D', '잔해 넘기']];
   Script.run(async () => { while (true) { await wait(rand(1.5, 3)); sfx('quake'); World.shake(6, .6); } });
   arrow('right');
   await until(() => P().x > 2200);
@@ -452,7 +452,7 @@ async function battle(waves, introLine) {
 
 // --- 10씬: 전투 스테이지 1 (TUTO_F_01) ---
 SCRIPTS.F1 = async () => {
-  UI.hint = [['Z', '공격'], ['X', '저격'], ['Shift', '대시'], ['E', '모듈 창']];
+  UI.hint = [['A', '공격'], ['S', '저격'], ['Shift', '대시'], ['E', '모듈 창']];
   Script.run(async () => { await wait(5); UI.hint = null; });
   await battle([
     [() => new Patrol(900, GY), () => new Patrol(1450, GY)],
@@ -514,7 +514,7 @@ SCRIPTS.H1 = async () => {
   UI.cinemaTarget = 0; World.camLock = null;
   World.minX = 60; World.maxX = 1540;
   h.showBar = true; h.active = true; lock(false);
-  UI.hint = [['Shift', '대시로 회피'], ['Space ×2', '더블 점프']];
+  UI.hint = [['Shift', '대시로 회피'], ['D ×2', '더블 점프']];
   Script.run(async () => { await wait(5); UI.hint = null; });
   await until(() => h.down);
   // 전투 종료

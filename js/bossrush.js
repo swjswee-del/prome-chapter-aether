@@ -85,7 +85,7 @@ const BossSelectScene = {
     const m = Input.mouse;
     for (let i = 0; i < n; i++) { const r = this.cardRect(i); const over = m.x > r.x && m.x < r.x + r.w && m.y > r.y && m.y < r.y + r.h; if (over && m.moved) this.sel = i; if (over && m.click) { this.sel = i; this.pick(); } }
     if (this.sel !== prev) sfx('hover');
-    if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyZ']) this.pick();
+    if (Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyF']) this.pick();
     if (Input.hit('back')) { sfx('close'); TitleScene.start(); }
   },
   pick() { sfx('confirm'); BossRush.sel = this.sel; this.leaving = .001; this.next = () => ModuleSelectScene.start(this.list[this.sel]); },
@@ -138,7 +138,7 @@ const ModuleSelectScene = {
     this.t += dt; const m = this.m; m.t += dt; m.msgT -= dt;
     if (this.leaving) { this.leaving += dt; if (this.leaving > .5) { this.leaving = 0; BossRush.fight(this.def); } return; }
     if (this.t < .25) return;
-    UI.modInput(m, Input.hit('interact') || Input.pressed['KeyZ'], true);
+    UI.modInput(m, Input.hit('interact'), true);
     if (Input.pressed['Enter'] || Input.pressed['Space']) { sfx('confirm'); this.leaving = .001; }
     if (Input.hit('back')) { sfx('close'); BossSelectScene.start(); }
   },
@@ -152,7 +152,7 @@ const ModuleSelectScene = {
     c.textAlign = 'center';
     c.fillStyle = '#000'; c.fillRect(0, H - 66, W, 66);
     c.fillStyle = d.color; c.font = font(17, true); c.fillText(`VS ${d.title}`, W / 2, H - 38);
-    c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14); c.fillText('← → 계열    ↑ ↓ · 휠 선택    [E] 장착 / 해제    [Enter] 전투 시작    [Esc] 보스 선택', W / 2, H - 14);
+    c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14); c.fillText('← → 계열    ↑ ↓ · 휠 선택    [F] 장착 / 해제    [Enter] 전투 시작    [Esc] 보스 선택', W / 2, H - 14);
     c.textAlign = 'left';
     if (this.leaving) { c.globalAlpha = Math.min(1, this.leaving * 2); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
   },

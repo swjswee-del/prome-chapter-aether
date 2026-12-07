@@ -95,6 +95,53 @@ class HeSleepWave extends Entity {
   }
 }
 
+// 하늘 베기 (엎드려 피하기): 지면 위 SKY_GAP 보다 높은 곳 전부를 가로지르는 칼바람 벽. 바닥 쪽 SKY_GAP 높이만 틈이다.
+// 판정 = 그려진 띠(박스) 그대로. 틈(38) 이 엎드린 키(CROUCH_H=34) 보다 4px 크다. 피해는 칼바람(검기)과 같은 1.
+const HE_SKY = { gap: 38, tele: .9, speed: 520, w: 40, dmg: 1 };
+class HeSkyWave extends Entity {
+  constructor(boss, cx, dir, gy) {
+    const top = -240; // 화면 위쪽 끝 너머까지
+    super(cx - HE_SKY.w / 2, top, HE_SKY.w, gy - HE_SKY.gap - top);
+    this.boss = boss; this.dir = dir; this.vx = dir * HE_SKY.speed; this.hit = false; this.z = 6;
+  }
+  update(dt) {
+    super.update(dt); this.x += this.vx * dt;
+    const p = World.player;
+    if (p && !this.hit && overlap(this, p) && p.damage(HE_SKY.dmg, this)) {
+      this.hit = true; Particles.burst(p.cx, p.cy, 10, { color: '#7dffa8', glow: true, max: 220 });
+    }
+    if (Math.random() < .5) Particles.add({ x: this.cx - this.dir * 6, y: rand(Math.max(0, this.y), this.feet), vx: -this.dir * rand(40, 140), vy: rand(-20, 20), life: .3, size: 3, color: 'rgba(160,255,190,.8)' });
+    const a = this.boss.arena;
+    if (this.dir > 0 ? this.cx > a.x1 + 60 : this.cx < a.x0 - 60) this.dead = true;
+  }
+  draw(c) {
+    const x = this.x, y = this.y, w = this.w, h = this.h, d = this.dir, t = this.t, by = y + h;
+    c.fillStyle = 'rgba(29,107,69,.4)'; c.fillRect(x, y, w, h);              // 바깥 띠 (판정 박스 전체)
+    c.fillStyle = 'rgba(125,255,168,.55)'; c.fillRect(x + 8, y, w - 16, h);   // 안쪽 띠
+    c.fillStyle = 'rgba(244,255,248,.95)'; c.fillRect(x + w / 2 - 3, y, 6, h); // 중심선
+    c.fillStyle = 'rgba(244,255,248,.9)'; c.fillRect(d > 0 ? x + w - 4 : x, y, 4, h); // 진행 방향 날
+    c.fillStyle = 'rgba(230,255,240,.6)';
+    for (let i = 0; i < 16; i++) { const yy = by - 14 - ((i * 53 + t * 700) % 640); c.fillRect(x + 2 + (i * 7) % 14, yy, w - 4 - (i * 7) % 14, 2); } // 베는 줄
+    c.fillStyle = '#f4fff8'; c.fillRect(x, by - 3, w, 3); // 틈 위쪽 가장자리 = 판정 아랫변
+  }
+}
+
+// 대시 잔상: 색조를 입힌 그림을 자세별로 한 번만 만들어 두고 붙여 쓴다 (매 프레임 필터를 걸면 대시 중 수백 ms)
+const HE_GHOSTS = new Map();
+function heGhost(dash, swing) {
+  const sw = swing === undefined ? undefined : Math.round(swing * 8) / 8, key = `${dash}|${sw}|${G.scale}`;
+  let s = HE_GHOSTS.get(key);
+  if (!s) {
+    if (HE_GHOSTS.size > 24) HE_GHOSTS.clear(); // 창 크기를 계속 바꿔도 쌓이지 않게
+    s = document.createElement('canvas'); s.width = Math.ceil(200 * G.scale); s.height = Math.ceil(170 * G.scale);
+    const g = s.getContext('2d'); g.scale(G.scale, G.scale); g.translate(100, 130);
+    drawFiltered(g, 'sepia(1) hue-rotate(70deg) saturate(3)', -100, -130, 200, 170, k => drawHelte(k, 0, 0, 1, { t: 0, dash, swing: sw }));
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(60,190,110,.5)'; g.fillRect(-100, -130, 200, 170); // 겹쳐 칠하던 때의 초록 기운
+    HE_GHOSTS.set(key, s);
+  }
+  return s;
+}
+
 class Helte extends Enemy {
   constructor(x, feetY) {
     super(x - 17, feetY - 76, 34, 76, 100);
@@ -112,6 +159,7 @@ class Helte extends Enemy {
     this.hard = World.mode === 'bossrush';
     this.enrage = false; this.slowCD = 0; this.stealCD = 6; this.stealT = 0; this.stole = false;
     this.figs = []; this.scrollFrom = null; this.legs = 3; this.legN = 0; this.side = 1;
+    this.skyCD = 12; this.skySaid = false; this.sky = null; this.skyDir = 1; // 하늘 베기: 쿨다운은 update(dt) 의 dt 로만 줄어든다
   }
   bubblePos() { return { x: this.cx, y: this.y - 30 }; }
   get arena() { const a = World.lv.arena; return a ? a : { x0: 60, x1: World.lv.w - 60 }; }
@@ -130,6 +178,11 @@ class Helte extends Enemy {
       if (this.stealCD <= 0 && this.stealT <= 0 && p && !(p.dashCD > 0)) opts.push(['steal', 2.5]);
     }
     const h = this.history;
+    if (this.skyCD <= 0 && (this.phase2 || this.hp <= this.maxHp * .8)) { // 하늘 베기: 1페이즈 중반(80%)부터 약 25~30초에 한 번, 2페이즈는 약 17~22초
+      this.skyCD = this.phase2 ? rand(15, 19) : rand(22, 27);
+      h.push('skySlash'); if (h.length > 4) h.shift();
+      return 'skySlash';
+    }
     const banned = h.length >= 2 && h[h.length - 1] === h[h.length - 2] ? h[h.length - 1] : null;
     const pool = opts.filter(o => o[0] !== banned);
     let r = rand(0, pool.reduce((s, o) => s + o[1], 0));
@@ -148,6 +201,7 @@ class Helte extends Enemy {
     else if (name === 'caduceus') { this.waveLow = Math.random() < .5; this.setState('cadTele'); }
     else if (name === 'mirage') this.setState('mirageOut');
     else if (name === 'steal') { this.stole = false; this.setState('stealOut'); }
+    else if (name === 'skySlash') this.setState('skyOut');
   }
   toGap() {
     this.setState('gap');
@@ -179,6 +233,7 @@ class Helte extends Enemy {
       UI.flash('#9dffb8', .35); sfx('blink'); World.shake(6, .3);
       for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; Particles.add({ x: this.cx, y: this.cy, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, life: .6, size: 5, color: '#7dffa8', glow: true }); }
       UI.bubble(this, '…제법이구나, 프로메.', 2.5);
+      this.skyCD = Math.min(this.skyCD, rand(5, 9));
     }
     if (!this.lowHpSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowHpSaid = true; UI.bubble(this, '(숨을 몰아쉬며) ...정말 안 봐줄 생각이구나.', 3); }
     if (this.hard) {
@@ -204,9 +259,9 @@ class Helte extends Enemy {
     this.hp = 0; this.down = true; this.active = false;
     this.recover(0); this.state = 'down';
     // 보스 도전 기믹 정리 (분신 · 파동 · 훔친 대시)
-    this.figs = []; this.tele = null;
+    this.figs = []; this.tele = null; this.sky = null;
     if (this.stealT > 0) { const p = World.player; if (p) p.dashCD = 0; this.stealT = 0; }
-    for (const e of World.ents) if (e instanceof HeSleepWave) e.dead = true;
+    for (const e of World.ents) if (e instanceof HeSleepWave || e instanceof HeSkyWave) e.dead = true;
     this.flashT = .4; UI.flash('#ffffff', .6);
     World.shake(10, .4); World.hitstop = .3; sfx('boom');
     Particles.burst(this.cx, this.cy, 30, { color: '#7dffa8', glow: true, max: 360 });
@@ -236,6 +291,7 @@ class Helte extends Enemy {
     const p = World.player, a = this.arena, sp = this.sp;
     this.invul = !this.active || this.down || this.alpha < .3;
     this.st += dt;
+    if (this.active && !this.down) this.skyCD = Math.max(0, this.skyCD - dt);
     if (this.hard) {
       this.slowCD = Math.max(0, this.slowCD - dt); this.stealCD = Math.max(0, this.stealCD - dt);
       if (this.stealT > 0 && p) { this.stealT -= dt; p.dashCD = Math.max(p.dashCD, this.stealT); if (this.stealT <= 0) { this.stealT = 0; p.dashCD = 0; } }
@@ -463,6 +519,29 @@ class Helte extends Enemy {
           this.teleport(far, this.groundY); this.alpha = 1; this.toGap();
         }
         break;
+      // --- i) 하늘 베기: 두 칼로 높게 크게 베면 지면 위 38px 보다 높은 곳이 전부 칼바람 벽 → 엎드리거나 대시. 벽이 지나가는 동안 헬테는 무방비 ---
+      case 'skyOut':
+        this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
+        if (this.st >= .18) {
+          const right = this.cx > (a.x0 + a.x1) / 2; // 서 있던 쪽 끝에서 반대편 끝까지
+          this.teleport(right ? a.x1 - 70 : a.x0 + 70, this.groundY); this.alpha = 1;
+          this.skyDir = right ? -1 : 1; this.face = this.skyDir;
+          this.tele = { type: 'sky', dir: this.skyDir }; this.setState('skyTele'); sfx('warn');
+          if (!this.skySaid && p) { this.skySaid = true; UI.bubble(p, '위가 전부 막혔어! 아래 틈으로 — ↓ 로 엎드려!', 2.4); }
+        }
+        break;
+      case 'skyTele':
+        this.vx = 0; this.glow = true; this.swing = 0; this.face = this.skyDir;
+        if (this.st >= HE_SKY.tele) {
+          this.tele = null; this.setState('skyWave'); sfx('slash3'); World.shake(4, .2);
+          this.sky = World.add(new HeSkyWave(this, this.cx + this.skyDir * 30, this.skyDir, this.groundY));
+        }
+        break;
+      case 'skyWave':
+        this.vx = 0; this.face = this.skyDir;
+        if (this.st < .4) this.swing = clamp(this.st / .12, 0, 1); else { this.swing = undefined; this.glow = false; }
+        if (this.sky && this.sky.dead || this.st > 5) { this.sky = null; this.recover(.7); }
+        break;
       case 'recover':
         this.vx *= .85; this.glow = false; this.swing = undefined; this.alpha = 1;
         if (this.st >= this.recDur) { this.hitsOutside = 0; this.toGap(); }
@@ -531,6 +610,26 @@ class Helte extends Enemy {
         drawScroll(c, sx, sy, kk * 6.28 * (kk < 1 ? 1 : 0), this.t);
       }
     }
+    if (tl && tl.type === 'sky') { // 하늘 베기 예고: 바닥 틈은 초록(안전), 위쪽은 붉은 줄무늬가 차오른다 (그림자·블러 없이 면과 선으로만)
+      const ar = this.arena, k = clamp(this.st / HE_SKY.tele, 0, 1), gapY = gy - HE_SKY.gap, rise = 640 * easeOut(k), W2 = ar.x1 - ar.x0;
+      c.save();
+      c.fillStyle = `rgba(255,60,70,${.08 + .12 * k})`; c.fillRect(ar.x0, gapY - rise, W2, rise);
+      c.beginPath(); c.rect(ar.x0, gapY - rise, W2, rise); c.clip(); // 붉은 줄무늬 (사선)
+      c.strokeStyle = `rgba(255,90,100,${.2 + .35 * k})`; c.lineWidth = 7; c.beginPath();
+      for (let x = ar.x0 - 640; x < ar.x1; x += 30) { c.moveTo(x, gapY); c.lineTo(x + 640, gapY - 640); }
+      c.stroke(); c.restore();
+      const pulse = .5 + Math.sin(this.t * 14) * .5;
+      c.fillStyle = `rgba(90,235,140,${.26 + .12 * pulse})`; c.fillRect(ar.x0, gapY, W2, HE_SKY.gap); // 안전한 틈
+      c.fillStyle = 'rgba(190,255,210,.95)'; c.fillRect(ar.x0, gapY - 1.5, W2, 3);
+      c.fillStyle = `rgba(230,255,240,${.45 + .4 * k})`; // 진행 방향 화살표
+      for (let i = 1; i <= 5; i++) { const ax = lerp(ar.x0, ar.x1, tl.dir > 0 ? i / 6 : 1 - i / 6), ay = gapY - 70; c.beginPath(); c.moveTo(ax + tl.dir * 16, ay); c.lineTo(ax - tl.dir * 8, ay - 13); c.lineTo(ax - tl.dir * 8, ay + 13); c.closePath(); c.fill(); }
+      const pl = World.player;
+      if (pl) { // "엎드려!(↓)"
+        c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(10,25,20,.85)';
+        const tx = clamp(pl.cx, ar.x0 + 60, ar.x1 - 60), ty = gy - 104 - (Math.sin(this.t * 10) > 0 ? 2 : 0);
+        c.strokeText('엎드려!(↓)', tx, ty); c.fillStyle = '#c8ffd9'; c.fillText('엎드려!(↓)', tx, ty);
+      }
+    }
     if (tl && tl.type === 'cad') { // 카두케우스 파동 예고: 낮은 선 + 높은 선
       const k = clamp(this.st / .6, 0, 1), d = this.face, x0 = this.cx + d * 40, x1 = d > 0 ? this.arena.x1 : this.arena.x0;
       c.save(); c.shadowColor = '#7dffa8'; c.shadowBlur = 10; c.lineWidth = 3; c.setLineDash([14, 10]);
@@ -558,9 +657,9 @@ class Helte extends Enemy {
     }
     // 잔상
     for (const f of this.after) {
-      c.save(); c.globalAlpha = f.a * .6; c.filter = 'sepia(1) hue-rotate(70deg) saturate(3)';
-      drawHelte(c, f.x, f.feet, f.face, { t: this.t, dash: f.dash, swing: f.swing });
-      c.restore(); c.filter = 'none';
+      c.save(); c.globalAlpha = f.a * .95; c.translate(f.x, f.feet); c.scale(f.face, 1);
+      c.drawImage(heGhost(f.dash, f.swing), -100, -130, 200, 170);
+      c.restore();
     }
     if (this.alpha > .05) drawShadow(c, this.cx, this.groundY, 20);
     const st = { t: this.t, run: this.running, dash: this.dashing, glow: this.glow, swing: this.swing, alpha: this.alpha, flash: this.flashT > 0, down: this.down };

@@ -135,8 +135,8 @@ UI.updateModules = function (dt) {
   m.k = m.closing ? m.k - dt * 5 : Math.min(1, m.k + dt * 5);
   if (m.closing) { if (m.k <= 0) this.modules = null; return; }
   if (m.t < .15) return;
-  if (Mods.owned.length) this.modInput(m, Input.hit('interact') || Input.hit('attack') || Input.pressed['Enter'], false);
-  if (Input.hit('back') || Input.pressed['KeyQ'] || Input.pressed['Tab']) { m.closing = true; sfx('close'); }
+  if (Mods.owned.length) this.modInput(m, Input.hit('interact') || Input.pressed['Enter'], false);
+  if (Input.hit('back') || Input.hit('modules') || Input.pressed['KeyQ'] || Input.pressed['Tab']) { m.closing = true; sfx('close'); }
 };
 UI.drawModules = function (c, m) {
   const G2 = MOD_GEO, k = easeOut(clamp(m.k, 0, 1)), { w, h, x, y, ix } = G2;
@@ -190,7 +190,7 @@ UI.drawModules = function (c, m) {
   c.textAlign = 'center';
   if (m.msgT > 0) { c.fillStyle = m.msg.includes('스테이지') ? '#ffb070' : '#ffe08a'; c.font = font(16, true); c.fillText(m.msg, W / 2, y + h - 46); }
   c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14);
-  c.fillText('← → 계열 변경    ↑ ↓ · 휠 선택    [E] 장착 / 해제    [Esc] 닫기', W / 2, y + h - 18);
+  c.fillText('← → 계열 변경    ↑ ↓ · 휠 선택    [F] 장착 / 해제    [E · Esc] 닫기', W / 2, y + h - 18);
   c.textAlign = 'left';
   c.restore();
 };

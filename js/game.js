@@ -22,7 +22,7 @@ const GameScene = {
     if (wasBusy) Input.pressed = {}; // 대화를 넘긴 키가 공격·점프로 이어지지 않게
     World.update(dt); // 전투 중 모듈 창이 열려 있으면 World.update 안에서 멈춘다
     // E: 모듈 창 (보유 모듈이 있고, 조작 가능할 때 어디서나)
-    if (Input.hit('interact') && !UI.busy() && World.player.ctrl && Mods.owned.length && !World.noModWindow) UI.openModules();
+    if (Input.hit('modules') && !UI.busy() && World.player.ctrl && Mods.owned.length && !World.noModWindow) UI.openModules();
   },
   draw(c) { World.draw(c); UI.draw(c); if (UI.pause) UI.drawPause(c); },
 };

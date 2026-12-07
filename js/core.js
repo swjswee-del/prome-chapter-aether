@@ -29,11 +29,10 @@ const sign = v => v < 0 ? -1 : 1;
 
 // ===== 입력 =====
 const KEYMAP = {
-  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
-  up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
-  jump: ['Space', 'KeyC'], dash: ['ShiftLeft', 'ShiftRight', 'KeyL'],
-  attack: ['KeyZ', 'KeyJ'], skill: ['KeyX', 'KeyK'],
-  interact: ['KeyE'], confirm: ['Enter', 'Space', 'KeyZ'], back: ['Escape'],
+  left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'],
+  jump: ['Space', 'KeyD'], dash: ['ShiftLeft', 'ShiftRight'],
+  attack: ['KeyA'], skill: ['KeyS'],
+  interact: ['KeyF'], modules: ['KeyE'], confirm: ['Enter', 'Space', 'KeyF'], back: ['Escape'],
 };
 const Input = {
   down: {}, pressed: {}, anyPressed: false,
@@ -235,6 +234,50 @@ function loadImages(map) {
     im.onerror = () => { console.warn('img fail', src); res(); };
     im.src = src;
   })));
+}
+
+// ===== 그리기 성능 =====
+// 경로(fill · stroke)의 shadowBlur 는 호출마다 블러 패스가 생겨 DPR 2 에서 느리다 → 옅은 선 세 겹의 후광으로 대신한다.
+// (fillRect · fillText 의 그림자는 싸므로 그대로. 화면 캔버스와 drawFiltered 임시 캔버스에만 적용)
+if (typeof CanvasRenderingContext2D === 'function') {
+  const P = CanvasRenderingContext2D.prototype, nativeStroke = P.stroke;
+  const HALO = [[2, .06], [1.2, .12], [.5, .2]]; // [폭(블러 배수), 불투명도]
+  const alphaOf = s => typeof s === 'string' && s.startsWith('rgba') ? parseFloat(s.slice(s.lastIndexOf(',') + 1)) : 1;
+  for (const op of ['fill', 'stroke']) {
+    const native = P[op];
+    P[op] = function (...args) {
+      const blur = this.shadowBlur;
+      if (!(blur > 0) || !(this.canvas === cvs || this.canvas.halo)) return native.apply(this, args);
+      const m = this.getTransform(), k = Math.hypot(m.a, m.b) || 1, lw = op === 'stroke' ? this.lineWidth : 0;
+      // 가는 선은 원래 그림자도 옅다
+      const a0 = this.globalAlpha * alphaOf(op === 'stroke' ? this.strokeStyle : this.fillStyle) * (op === 'stroke' ? Math.min(1, lw * k / blur + .5) : 1);
+      this.save();
+      this.shadowBlur = 0; this.strokeStyle = this.shadowColor; this.lineJoin = this.lineCap = 'round';
+      for (const [w, a] of HALO) { this.globalAlpha = a0 * a; this.lineWidth = lw + blur * w / k; nativeStroke.apply(this, typeof args[0] === 'object' ? [args[0]] : []); }
+      this.restore();
+      this.shadowBlur = 0; native.apply(this, args); this.shadowBlur = blur;
+    };
+  }
+}
+// ctx.filter 는 그리기 호출 하나하나에 따로 걸려 인물 하나에 수십 ms 가 든다 → 임시 캔버스에 그린 뒤 완성본에 한 번만 건다.
+// (x, y, w, h): 그림이 들어가는 범위(현재 좌표계). draw(g) 는 g 에 같은 좌표로 그린다.
+const fxPool = []; let fxDepth = 0;
+function drawFiltered(c, filter, x, y, w, h, draw) {
+  const m = c.getTransform && c.getTransform();
+  if (!m) { draw(c); return; } // QA 의 가짜 캔버스
+  const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+  const X = corners.map(([px, py]) => m.a * px + m.c * py + m.e), Y = corners.map(([px, py]) => m.b * px + m.d * py + m.f);
+  const x0 = Math.floor(Math.min(...X)), y0 = Math.floor(Math.min(...Y)), dw = Math.ceil(Math.max(...X)) - x0, dh = Math.ceil(Math.max(...Y)) - y0;
+  const o = fxPool[fxDepth] || (fxPool[fxDepth] = document.createElement('canvas'));
+  o.halo = true;
+  if (o.width < dw) o.width = dw;
+  if (o.height < dh) o.height = dh;
+  const g = o.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, o.width, o.height);
+  g.save(); g.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
+  fxDepth++;
+  try { draw(g); } finally { fxDepth--; g.restore(); }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.filter = filter; c.drawImage(o, 0, 0, dw, dh, x0, y0, dw, dh); c.restore();
 }
 
 // ===== 파티클 =====

@@ -45,11 +45,11 @@ const HELTE_ART = (function () {
 
   function drawHelte(c, x, y, face, st) {
     st = st || {};
+    if (st.flash) return drawFiltered(c, 'brightness(2.2)', x - 100, y - 130, 200, 170, g => drawHelte(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, run = !!st.run, dash = !!st.dash, down = !!st.down, glow = !!st.glow, sw = st.swing;
     const sp = dash ? 1 : run ? .55 : 0; // 속도감 (머리카락 · 외투 휘날림)
     c.save(); c.translate(x, y);
     if (st.alpha !== undefined) c.globalAlpha = st.alpha;
-    if (st.flash) c.filter = 'brightness(2.2)';
     c.scale(face, 1);
     c.rotate(dash ? .35 : run ? .09 : 0);
     const br = down ? 0 : Math.sin(t * 2.2);

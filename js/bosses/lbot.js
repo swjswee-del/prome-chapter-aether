@@ -44,10 +44,10 @@
 
   // ----- 블록 아바타 그리기 -----
   function drawLBot(c, x, y, face, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2)', x - 100 * (st.scale || 1), y - 160 * (st.scale || 1), 200 * (st.scale || 1), 200 * (st.scale || 1), g => drawLBot(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, s = st.scale || 1, mini = !!st.mini;
     c.save(); c.translate(x, y); c.scale(face * s, s);
     if (st.alpha !== undefined) c.globalAlpha = st.alpha;
-    if (st.flash) c.filter = 'brightness(2)';
     let hop = 0, tilt = 0, legA = 0, legB = 0, armL = 0, armR = 0, lHand = false, sy = 1, open = !!st.talk, glow = 6, lie = false;
     if (st.shimmy) {
       // 크림치즈허니 셔플: 양팔을 번갈아 위아래로 + 어깨 흔들기

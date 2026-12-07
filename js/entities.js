@@ -57,9 +57,12 @@ class Entity {
 }
 
 // ----- 플레이어 (프로메) -----
+// 엎드리기: 지상에서 ↓ 를 누르고 있으면 몸이 낮아진다 (낮은 높이의 틈을 지나는 공격을 피한다)
+const PLAYER_H = 62, CROUCH_H = 34;
 class Player extends Entity {
   constructor(x, y) {
-    super(x, y, 24, 62);
+    super(x, y, 24, PLAYER_H);
+    this.crouch = false; this.crK = 0;
     this.ctrl = true; this.hp = 10; this.maxHp = 10;
     this.jumpsUsed = 0; this.glide = false; this.glideArmed = false;
     this.dashT = 0; this.dashCD = 0; this.airDash = 1;
@@ -71,6 +74,14 @@ class Player extends Entity {
     // 모듈 효과 상태 (장면 이동 · 재도전 시 항상 깨끗하게 시작)
     this.boostT = 0; this.surge = 0; this.surgeT = 0; this.dodgeWin = 0; this.stickyT = 0; this.honeyT = 0;
     this.barrier = false; this.barrierT = undefined; this.repairT = 8; this.drainN = 0; this.windLift = false; this.downed = false; this.dashSpd = 920;
+  }
+  // 엎드리기/일어서기. 일어설 자리가 막혀 있으면(낮은 천장) 계속 엎드려 있는다. 발 위치는 그대로.
+  setCrouch(on) {
+    if (on === this.crouch) return;
+    if (on) { this.y += PLAYER_H - CROUCH_H; this.h = CROUCH_H; this.crouch = true; return; }
+    const r = { x: this.x, y: this.y - (PLAYER_H - CROUCH_H), w: this.w, h: PLAYER_H };
+    if (World.solids.some(s => overlap(r, s))) return;
+    this.y = r.y; this.h = PLAYER_H; this.crouch = false;
   }
   get canDouble() { return !!(G.flags && G.flags.boots) || World.mode === 'bossrush'; } // 부츠 업그레이드(훈련장) 이후 상시
   dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
@@ -119,6 +130,7 @@ class Player extends Entity {
 
     // 사다리
     if (this.climb) {
+      this.setCrouch(false);
       const lad = this.climb;
       this.vx = 0; this.vy = 0;
       if (ctl && I.held('up')) this.vy = -230;
@@ -135,6 +147,10 @@ class Player extends Entity {
       const near = this.cx > lad.x - 6 && this.cx < lad.x + lad.w + 6 && this.y + this.h > lad.y - 2 && this.y < lad.y + lad.h;
       if (near && ctl && ((I.held('up') && this.y + this.h > lad.y + 6) || (I.held('down') && this.y + this.h < lad.y + lad.h - 6))) { this.climb = lad; this.atk = null; this.cancelAim(); this.glide = false; return; }
     }
+
+    // 엎드리기 (지상에서 ↓, 공격 · 조준 · 대시 중에는 풀림)
+    this.setCrouch(ctl && I.held('down') && this.onGround && !this.atk && !this.aim && this.dashT <= 0);
+    this.crK += ((this.crouch ? 1 : 0) - this.crK) * Math.min(1, dt * 18);
 
     // 대시
     if (ctl && I.hit('dash') && this.dashCD <= 0 && (this.onGround || this.airDash > 0)) {
@@ -158,7 +174,7 @@ class Player extends Entity {
     this.stickyT = Math.max(0, (this.stickyT || 0) - dt);
     const speed = (this.stickyT > 0 ? 150 : 300) * (Mods.has('swift') ? 1.35 : 1) * (this.glide && Mods.has('gale') ? 1.7 : 1), accel = this.onGround ? 3200 : 2000;
     let want = (R ? 1 : 0) - (L ? 1 : 0);
-    if ((this.atk && this.onGround) || this.aim) want = 0;
+    if ((this.atk && this.onGround) || this.aim || this.crouch) want = 0;
     if (this.knock > 0) { this.knock -= dt; }
     else {
       const target = want * speed;
@@ -356,6 +372,7 @@ class Player extends Entity {
     this._landT = Math.max(0, (this._landT || 0) - Math.max(0, this.t - (this._drawT ?? this.t))); this._drawT = this.t; this._wasG = this.onGround; this._lastVy = this.vy;
     st.land = this._landT / .16;
     st.sniper = this.shootT > 0 && !Mods.has('spread');
+    st.crouch = this.crK;
     if (this.climb && !this.climbMoving) st.t = 0;
     if (this.onGround) drawShadow(c, this.cx, this.feet);
     if (this.aim) this.drawSight(c, st.aim);
@@ -587,7 +604,7 @@ class NPC extends Entity {
     drawChibi(c, this.cx, this.feet, this.face, this.look, this.t + this.x);
     if (this.near) {
       const y = this.feet - 104 + Math.sin(this.t * 5) * 2;
-      drawKey(c, this.cx - 28, y, 'E', 30);
+      drawKey(c, this.cx - 28, y, 'F', 30);
       c.fillStyle = '#e8fdff'; c.font = font(13, true); c.fillText('대화', this.cx + 8, y + 19);
     }
   }
@@ -672,9 +689,9 @@ class Patrol extends Enemy {
   }
   draw(c) {
     drawShadow(c, this.cx, this.feet, 22);
-    if (this.elite) { c.save(); c.translate(this.cx, this.feet); c.scale(1.25, 1.25); c.translate(-this.cx, -this.feet); c.filter = 'hue-rotate(160deg) saturate(1.6)'; }
-    drawPandora(c, this.cx, this.feet, this.face, { t: this.t, walk: Math.abs(this.vx) > 10, charge: this.state === 'wind', atk: this.state === 'slash' ? clamp(this.st * 5, 0, 1) : 0, flash: this.flashT > 0, barrier: true });
-    if (this.elite) { c.restore(); c.filter = 'none'; }
+    if (this.elite) { c.save(); c.translate(this.cx, this.feet); c.scale(1.25, 1.25); c.translate(-this.cx, -this.feet); }
+    const body = c => drawPandora(c, this.cx, this.feet, this.face, { t: this.t, walk: Math.abs(this.vx) > 10, charge: this.state === 'wind', atk: this.state === 'slash' ? clamp(this.st * 5, 0, 1) : 0, flash: this.flashT > 0, barrier: true });
+    if (this.elite) { drawFiltered(c, 'hue-rotate(160deg) saturate(1.6)', this.cx - 110, this.feet - 150, 220, 180, body); c.restore(); } else body(c);
     if (this.state === 'wind') { c.fillStyle = '#ff3d4f'; c.font = font(22, true); c.fillText('!', this.cx - 4, this.y - 14); }
   }
 }
@@ -738,7 +755,7 @@ class Pickup extends Entity {
     if (this.kind === 'box') {
       drawModuleBox(c, this.cx, this.feet + 20, this.t, this.taken);
       const p = World.player;
-      if (!this.taken && p && Math.abs(p.cx - this.cx) < 90) drawKey(c, this.cx - 15, this.y - 70, 'E', 30, false);
+      if (!this.taken && p && Math.abs(p.cx - this.cx) < 90) drawKey(c, this.cx - 15, this.y - 70, 'F', 30, false);
     }
   }
 }

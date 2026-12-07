@@ -62,11 +62,11 @@ const EnemyArt = (() => {
 
   // ===================== 판도라 로봇 =====================
   function pandora(c, x, y, face, st) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.5)', x - 110, y - 150, 220, 180, g => pandora(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, holo = !!st.holo, P = holo ? HOLO : STEEL;
     const walk = !!st.walk, charge = !!st.charge, atk = st.atk || 0, elite = !!st.elite;
     FACE = face;
     c.save(); c.translate(x, y); c.scale(face, 1);
-    if (st.flash) c.filter = (c.filter && c.filter !== 'none' ? c.filter + ' ' : '') + 'brightness(2.5)';
     if (holo) { c.globalAlpha = .92;if (Math.sin(t * 7.3) > .955 || Math.sin(t * 2.9) > .985) c.translate(Math.sin(t * 91) * 2, 0); } // 홀로그램 글리치
     const ph = t * 10, sw = Math.sin(ph);
     const bob = walk ? Math.abs(sw) * 1.6 : Math.sin(t * 2) * .5;
@@ -210,10 +210,10 @@ const EnemyArt = (() => {
 
   // ===================== 정찰 드론 =====================
   function drone(c, x, y, face, st) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.5)', x - 80, y - 80, 160, 160, g => drone(g, x, y, face, { ...st, flash: false }));
     const t = st.t || 0, charge = !!st.charge, P = STEEL;
     FACE = face;
     c.save(); c.translate(x, y); c.scale(face, 1);
-    if (st.flash) c.filter = (c.filter && c.filter !== 'none' ? c.filter + ' ' : '') + 'brightness(2.5)';
     // 부드러운 기체 흔들림 (충전 때는 앞으로 숙임)
     c.rotate(Math.sin(t * 3.1) * .05 + (charge ? .12 : 0));
     c.translate(0, Math.sin(t * 5.3) * 1.2);

@@ -7,7 +7,7 @@ const BOSSES = {};
 
 BOSSES.helte = {
   id: 'helte', order: 1, name: '헬테', title: '데미우르고스 헬테', ref: '헤르메스', place: '나디르 선착장',
-  desc: '이도류 · 블링크 · 고속 대시. 나디르를 진심으로 아끼는 장난기 많은 데미우르고스.',
+  desc: '이도류 · 블링크 · 고속 대시 · 하늘 베기(↓ 엎드려 피하기). 나디르를 진심으로 아끼는 장난기 많은 데미우르고스.',
   stars: 2, theme: 'dock', music: 'boss', spawnX: 1150, color: '#6dff9a',
   cls: () => Helte,
   portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawHelte(c, 0, 0, -1, { t: G.t }); c.restore(); },
