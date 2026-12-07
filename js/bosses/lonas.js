@@ -394,6 +394,59 @@
     }
   }
 
+  // ---------- 지평 섬광 / 달빛 지평 (엎드려 피하기): 지면 위 HZ.gap 보다 높은 곳 전부를 가로질러 쓸고 가는 빛의 띠. 바닥 쪽 HZ.gap 높이만 틈이다 ----------
+  // 판정 = 그려진 띠(박스) 그대로. 틈(38) 이 엎드린 키(CROUCH_H=34) 보다 4px 크다. 서 있기 · 점프 · 활공은 맞고, 엎드리기 · 대시(무적)는 피한다.
+  const HZ = { gap: 38, tele: .9, speed: 520, w: 40, dmg: 1 };
+  class HorizonWave extends Entity {
+    constructor(boss, cx, dir, gy, moon) {
+      const top = -240; // 화면 위쪽 끝 너머까지
+      super(cx - HZ.w / 2, top, HZ.w, gy - HZ.gap - top);
+      this.boss = boss; this.dir = dir; this.vx = dir * HZ.speed; this.hit = false; this.moon = !!moon; this.z = 6;
+    }
+    update(dt) {
+      super.update(dt); this.x += this.vx * dt;
+      const p = World.player;
+      if (p && !this.hit && overlap(this, p) && p.damage(HZ.dmg, this)) {
+        this.hit = true; Particles.burst(p.cx, p.cy, 10, { color: this.moon ? '#cfe2ff' : '#ffd65a', glow: true, max: 220 });
+      }
+      if (Math.random() < .5) Particles.add({ x: this.cx - this.dir * 6, y: rand(Math.max(0, this.y), this.feet), vx: -this.dir * rand(40, 140), vy: rand(-20, 20), life: .3, size: 3, color: this.moon ? 'rgba(200,225,255,.85)' : 'rgba(255,226,130,.85)' });
+      const a = this.boss.arena;
+      if (this.dir > 0 ? this.cx > a.x1 + 60 : this.cx < a.x0 - 60) this.dead = true;
+    }
+    draw(c) {
+      const x = this.x, y = this.y, w = this.w, h = this.h, d = this.dir, t = this.t, by = y + h, m = this.moon;
+      c.fillStyle = m ? 'rgba(10,20,72,.5)' : 'rgba(91,26,5,.45)'; c.fillRect(x, y, w, h);                 // 바깥 띠 (판정 박스 전체)
+      c.fillStyle = m ? 'rgba(110,168,255,.62)' : 'rgba(255,150,30,.62)'; c.fillRect(x + 7, y, w - 14, h);  // 안쪽 띠
+      c.fillStyle = m ? 'rgba(244,249,255,.95)' : 'rgba(255,250,215,.95)'; c.fillRect(x + w / 2 - 3, y, 6, h); // 중심선
+      c.fillRect(d > 0 ? x + w - 4 : x, y, 4, h);                                                          // 진행 방향 날
+      c.fillStyle = m ? 'rgba(225,238,255,.7)' : 'rgba(255,236,160,.7)';
+      for (let i = 0; i < 16; i++) { const yy = by - 14 - ((i * 53 + t * 700) % 640); const o = (i * 7) % 14; c.fillRect(d > 0 ? x + 2 : x + 2 + o, yy, w - 4 - o, 2); } // 빛줄기
+      c.fillStyle = m ? '#e8f1ff' : '#fff6d0'; c.fillRect(x, by - 3, w, 3);                                 // 아랫변(= 틈 윗선)
+    }
+  }
+  // 예고: 바닥 틈은 초록(안전), 위쪽은 붉은 줄무늬가 차오른다. 면과 선으로만 (그림자 · 블러 없음)
+  function drawHorizonTele(c, ar, gy, k, dir, t, moon, startX, pl) {
+    const gapY = gy - HZ.gap, rise = 640 * easeOut(k), W2 = ar.x1 - ar.x0;
+    c.save();
+    c.fillStyle = `rgba(255,60,70,${.08 + .12 * k})`; c.fillRect(ar.x0, gapY - rise, W2, rise);
+    c.beginPath(); c.rect(ar.x0, gapY - rise, W2, rise); c.clip(); // 붉은 줄무늬 (사선)
+    c.strokeStyle = `rgba(255,90,100,${.2 + .35 * k})`; c.lineWidth = 7; c.beginPath();
+    for (let x = ar.x0 - 640; x < ar.x1; x += 30) { c.moveTo(x, gapY); c.lineTo(x + 640, gapY - 640); }
+    c.stroke(); c.restore();
+    const pulse = .5 + Math.sin(t * 14) * .5;
+    c.fillStyle = `rgba(90,235,140,${.26 + .12 * pulse})`; c.fillRect(ar.x0, gapY, W2, HZ.gap); // 안전한 틈
+    c.fillStyle = 'rgba(190,255,210,.95)'; c.fillRect(ar.x0, gapY - 1.5, W2, 3);
+    // 띠가 출발할 자리 (지평선에서 차오르는 빛)
+    c.fillStyle = moon ? `rgba(190,215,255,${.2 + .4 * k})` : `rgba(255,214,90,${.2 + .4 * k})`; c.fillRect(startX - HZ.w / 2, gapY - 640 * easeOut(k), HZ.w, 640 * easeOut(k));
+    c.fillStyle = moon ? `rgba(235,244,255,${.45 + .4 * k})` : `rgba(255,246,208,${.45 + .4 * k})`; // 진행 방향 화살표
+    for (let i = 1; i <= 5; i++) { const ax = lerp(ar.x0, ar.x1, dir > 0 ? i / 6 : 1 - i / 6), ay = gapY - 70; c.beginPath(); c.moveTo(ax + dir * 16, ay); c.lineTo(ax - dir * 8, ay - 13); c.lineTo(ax - dir * 8, ay + 13); c.closePath(); c.fill(); }
+    if (pl) { // "엎드려!(↓)"
+      c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(10,25,20,.85)';
+      const tx = clamp(pl.cx, ar.x0 + 60, ar.x1 - 60), ty = gy - 104 - (Math.sin(t * 10) > 0 ? 2 : 0);
+      c.strokeText('엎드려!(↓)', tx, ty); c.fillStyle = '#c8ffd9'; c.fillText('엎드려!(↓)', tx, ty);
+    }
+  }
+
   // ---------- 신탁(Delphi) 문양: 다음 공격을 알려준다 ----------
   function drawOracle(c, x, y, kind, k, t) {
     const r = 24 * (.7 + .3 * easeOut(clamp(k * 2, 0, 1)));
@@ -427,6 +480,7 @@
       this.nightTarget = 0; this.backCD = 0; this.deerCD = 0; this.recDur = .6;
       this.oracle = null; this.lyreN = 0; this.lyreDir = 1; this.lanes = [];
       this.blocks = []; this.pend = []; this.blockT = 1.5; this.blockWave = 0;
+      this.horizonCD = 12; this.horizonSaid = false; this.horizon = null; this.hzDir = 1; this.hzTx = x; // 지평 섬광: 쿨다운은 update(dt) 의 dt 로만 줄어든다
       World.lonasNight = 0;
       this.syncBox();
     }
@@ -538,7 +592,7 @@
       this.pend = [];
       for (const o of this.blocks) { if (!o.perm) { o.perm = true; o.moon = true; o.burn = 0; o.spawnK = 1; Particles.burst(o.x + o.w / 2, o.y, 12, { color: '#cfe2ff', glow: true, max: 240 }); } }
     }
-    killHazards() { for (const e of World.ents) if (e instanceof SunZone || e instanceof PoisonPatch || e instanceof PythonArrow || e instanceof LyreNote) e.dead = true; }
+    killHazards() { for (const e of World.ents) if (e instanceof SunZone || e instanceof PoisonPatch || e instanceof PythonArrow || e instanceof LyreNote || e instanceof HorizonWave) e.dead = true; this.horizon = null; }
 
     beginAttack(nm, p) {
       if (nm === 'arrow') { this.fireLeft = 3; this.setState('arrow'); }
@@ -547,6 +601,23 @@
       else if (nm === 'python') { this.setState('pyAim'); this.tele = { type: 'line', t: 0, tx: p.cx, ty: p.cy, col: 'poison' }; Audio2.tone(300, .8, 'sawtooth', .05, 700); }
       else if (nm === 'lyre') { this.setState('lyreCast'); this.lyreN = 0; this.facePlayer(); this.lyreDir = this.face; const L = [this.groundY - 40, this.groundY - 92, this.groundY - 150]; this.lanes = L.sort(() => Math.random() - .5); sfx('warn'); }
       else { this.setState('swoopWind'); sfx('warn'); }
+    }
+    // ===== 지평 섬광 / 달빛 지평 (엎드려 피하기) : 한 번에 하나만 — 다른 위험(장판 · 화살 · 음표 · 사슴)이 모두 사라진 뒤에만 시작 =====
+    hzReady() { return this.active && !this.down && this.horizonCD <= 0 && (this.phase2 || this.hp <= this.maxHp * .9); }
+    hzClear() { for (const e of World.ents) if (!e.dead && (e instanceof SunZone || e instanceof PoisonPatch || e instanceof PythonArrow || e instanceof LyreNote || e instanceof MoonDeer || e instanceof Bullet || e instanceof HorizonWave)) return false; return true; }
+    hzStart(p) { // 플레이어에게서 먼 쪽 끝으로 가서 반대편으로 쓸어낸다 (도착 전까지는 예고도 위험도 없음)
+      const a = this.arena, right = p ? p.cx < (a.x0 + a.x1) / 2 : this.px < (a.x0 + a.x1) / 2;
+      this.hzTx = right ? a.x1 - 90 : a.x0 + 90; this.hzDir = right ? -1 : 1;
+      this.horizonCD = this.phase2 ? rand(14, 19) : rand(20, 26);
+      this.oracle = null; this.setState(this.grounded ? 'hzOut2' : 'hzOut');
+    }
+    hzTeleBegin(p) {
+      this.tele = { type: 'horizon', dir: this.hzDir, moon: this.phase2, t: 0 }; this.face = this.hzDir; sfx('warn');
+      if (!this.horizonSaid && p) { this.horizonSaid = true; UI.bubble(p, '지평선을 따라 빛이 쓸고 와! 아래 틈으로 — ↓ 로 엎드려!', 2.4); }
+    }
+    hzFire() {
+      this.tele = null; this.cast = 0; this.chGlow = 1; sfx('slash3'); World.shake(4, .2);
+      this.horizon = World.add(new HorizonWave(this, this.px + this.hzDir * 30, this.hzDir, this.groundY, this.phase2));
     }
     shootPython(tx, ty) {
       const b = this.bowPos(), a = Math.atan2(ty - b.y, tx - b.x);
@@ -576,6 +647,7 @@
       UI.flash('#fff6d6', .4); Audio2.tone(900, 1.2, 'sine', .08, 220);
       for (const e of World.ents) if (e instanceof SunZone) e.phase = 'off', e.t = Math.max(e.t, 3.85);
       this.oracle = null; this.freezeBlocks(); this.killHazards();
+      this.horizonCD = Math.min(this.horizonCD, rand(6, 10));
     }
     die() {
       this.hp = 0; this.down = true; this.active = false; this.tele = null; this.drawK = 0; this.cast = 0;
@@ -594,6 +666,7 @@
       World.lonasNight = lerp(World.lonasNight || 0, this.nightTarget, 1 - Math.pow(.3, dt));
       this.backCD = Math.max(0, this.backCD - dt); this.deerCD = Math.max(0, this.deerCD - dt);
       this.wobble = Math.max(0, this.wobble - dt);
+      if (this.active && !this.down) this.horizonCD = Math.max(0, this.horizonCD - dt);
       if (this.tele) this.tele.t += dt;
       this.updateBlocks(dt);
       if (!this.grounded) this.updateAir(dt, p, a); else this.updateGround(dt, p, a);
@@ -627,6 +700,7 @@
           }
           glideTo(170);
           if (this.st > this.gapDur) {
+            if (this.hzReady()) { if (p && this.hzClear()) this.hzStart(p); break; } // 지평 섬광 차례면 다른 위험이 모두 사라질 때까지 기다린다
             if (this.atkCount >= 3) { this.atkCount = 0; this.setState('dip'); break; }
             this.atkCount++;
             const nm = this.pick([['arrow', 3.6], ['light', 2.3], ['sun', 2.3], ['swoop', 1.8], ['python', 1.9], ['lyre', 2]]);
@@ -711,6 +785,28 @@
           this.fy = lerp(this.fy, this.hoverY + bob, ease(.03));
           if (this.st > .7) { this.atkCount = 0; this.toGap(); }
           break;
+        // --- 지평 섬광: 마차가 먼 쪽 지평으로 날아가 → 0.9초 예고 → 지평 빔이 가로로 쓸고 감 (무방비로 낮게 내려앉는 보상 구간) ---
+        case 'hzOut': {
+          this.fy = lerp(this.fy, this.hoverY + bob, ease(.08)); this.chGlow = clamp(this.st / .3, 0, 1);
+          const d = this.hzTx - this.px; this.px += clamp(d, -2400 * dt, 2400 * dt); this.face = d ? sign(d) : this.hzDir;
+          if (Math.random() < .9) Particles.add({ x: this.px - this.face * 40, y: this.fy + rand(0, 24), vx: -this.face * 80, life: .4, size: 4, color: '#ffe58a', glow: true });
+          if (Math.abs(d) < 6 || this.st > 1.2) { this.px = this.hzTx; this.hzTeleBegin(p); this.setState('hzTele'); }
+          break;
+        }
+        case 'hzTele':
+          this.fy = lerp(this.fy, this.hoverY + bob * .3, ease(.08)); this.face = this.hzDir;
+          this.chGlow = clamp(this.st / .6, 0, 1); this.cast = clamp(this.st / .4, 0, 1);
+          if (this.st >= HZ.tele) { this.hzFire(); this.setState('hzWave'); }
+          break;
+        case 'hzWave': // 띠가 지나가는 동안 마차는 낮게 내려앉는다
+          this.chGlow = 1; this.face = this.hzDir; this.cast = Math.max(0, this.cast - dt * 4);
+          this.fy = lerp(this.fy, this.lowY + Math.sin(this.t * 3) * 4, ease(.02));
+          if (!this.horizon || this.horizon.dead || this.st > 6) { this.horizon = null; this.setState('hzRec'); }
+          break;
+        case 'hzRec': // 띠가 지나간 뒤에도 잠시 낮게 머문다 (공격 기회)
+          this.fy = lerp(this.fy, this.lowY + Math.sin(this.t * 3) * 4, ease(.02)); this.facePlayer();
+          if (this.st > 1.4) this.toGap();
+          break;
         case 'transform': {
           const k = clamp(this.st / 1.4, 0, 1);
           this.chAlpha = 1 - k; this.drawK = 0;
@@ -748,6 +844,7 @@
           if (ad < 130 && this.backCD <= 0 && this.st > .2) { this.startBackstep(); break; }
           if (this.st > this.gapDur) {
             this.running = false;
+            if (this.hzReady()) { if (p && this.hzClear()) this.hzStart(p); break; } // 달빛 지평 차례면 다른 위험이 모두 사라질 때까지 기다린다
             const nm = this.pick([['cone', 4], ['deer', this.deerCD <= 0 ? 2.2 : 0]]);
             if (nm === 'deer') { this.setState('deerCall'); this.deerCD = 4; }
             else this.setState('coneDraw');
@@ -790,6 +887,20 @@
           }
           if (this.st >= 1.0) { this.cast = 0; this.setState('p2rec'); this.recDur = 1.0; }
           break;
+        // --- 달빛 지평: 아르테미스가 먼 쪽 끝으로 달려가 → 0.9초 예고 → 달빛 띠가 쓸고 감 ---
+        case 'hzOut2': {
+          const d = this.hzTx - this.cx; this.vx = clamp(d / Math.max(dt, 1 / 120), -1100, 1100); this.running = true; this.face = d ? sign(d) : this.hzDir;
+          if (Math.abs(d) < 24 || this.st > 1.4) { this.vx = 0; this.running = false; this.x = this.hzTx - this.w / 2; this.hzTeleBegin(p); this.setState('hzTele2'); }
+          break;
+        }
+        case 'hzTele2':
+          this.vx = 0; this.running = false; this.face = this.hzDir; this.cast = clamp(this.st / .4, 0, 1);
+          if (this.st >= HZ.tele) { this.hzFire(); this.setState('hzWave2'); }
+          break;
+        case 'hzWave2':
+          this.vx = 0; this.running = false; this.face = this.hzDir; this.cast = Math.max(0, this.cast - dt * 4);
+          if (!this.horizon || this.horizon.dead || this.st > 6) { this.horizon = null; this.setState('p2rec'); this.recDur = 1.2; }
+          break;
         case 'p2rec':
           this.vx *= .8; this.running = false;
           if (this.st > this.recDur) this.toGap();
@@ -815,6 +926,8 @@
         c.globalCompositeOperation = 'lighter'; c.fillStyle = `rgba(255,236,160,${.35 * k})`; c.fillRect(cx - 4, top, 8, q.y - top);
         c.restore();
       }
+      // 지평 섬광 / 달빛 지평 예고 (엎드려 피하기)
+      if (this.tele && this.tele.type === 'horizon') drawHorizonTele(c, this.arena, this.groundY, clamp(this.st / HZ.tele, 0, 1), this.tele.dir, this.t, this.tele.moon, this.px + this.tele.dir * 30, World.player);
       // 조준선 (빛의 화살 / 피톤의 독화살): 어두운 선 + 밝은 선 이중 선
       if (this.tele && this.tele.type === 'line') {
         const b = this.bowPos(), an = Math.atan2(this.tele.ty - b.y, this.tele.tx - b.x), poison = this.tele.col === 'poison';
@@ -1075,7 +1188,7 @@
   // ---------- 등록 ----------
   BOSSES.lonas = {
     id: 'lonas', order: 2, name: '로나스', title: '데미우르고스 로나스', ref: '아폴로 / 아르테미스', place: '제니스 · 물류 선착장',
-    desc: '쌍둥이 신 아폴로와 아르테미스. 태양 마차에서 화살·독화살·리라 음표를 쏘고, 힘이 절반으로 꺾이면 달빛 아래 땅으로 내려온다. 하늘에 생기는 태양 블록은 곧 불타 사라진다.',
+    desc: '쌍둥이 신 아폴로와 아르테미스. 태양 마차에서 화살·독화살·리라 음표를 쏘고, 가끔 지평선을 따라 쓸고 오는 빛의 띠는 ↓ 로 엎드려 피해야 한다. 힘이 절반으로 꺾이면 달빛 아래 땅으로 내려온다. 하늘에 생기는 태양 블록은 곧 불타 사라진다.',
     stars: 3, theme: 'zenith', music: 'boss', spawnX: 1150, color: '#ffd65a',
     cls: () => Lonas,
     portrait: (c, x, y, s = 1) => drawTwinPortrait(c, x, y, s, G.t),

@@ -14,6 +14,9 @@
 
   // 번개 독수리: 이동 속도 배율, 자기 중심 원형 방전(반경·예고·재사용·피해)
   const EAGLE_SPD = .6, EZAP = { r: 130, tele: .9, cd: 3.6, dmg: 1, active: .12, flash: .25 };
+  // 뇌운의 장벽 (엎드려 피하기): 2단계에서 아레나 한쪽 끝에서 폭풍 구름이 낮게 깔려 쓸고 온다. 지면 위 gap 보다 높은 곳은 전부 번개 띠 → 엎드리거나 대시.
+  // 판정 = 그려진 띠(박스) 그대로. gap(38) 이 엎드린 키(CROUCH_H=34) 보다 4px 크다. 타이머는 모두 update(dt) 의 dt 로만 진행한다.
+  const ASKY = { gap: 38, tele: .9, speed: 560, w: 48, top: -240, dmg: 1, cd0: 9, cdMin: 15, cdMax: 20, rec: 1.4 };
 
   function zap(big) {
     const A = Audio2; if (!A.ac) return;
@@ -181,35 +184,64 @@
     c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(-10, -12, 8, 3.5, -.7, 0, 6.3); c.fill();
     c.restore();
   }
-  // 성스러운 참나무 피뢰침: 낙뢰를 끌어당기는 기둥 (3번 맞으면 쓰러진다)
-  function drawOakRod(c, r, gy, t) {
-    const k = r.state === 'grow' ? easeOut(clamp(r.t / .6, 0, 1)) : r.state === 'break' ? 1 - r.t / .5 : 1;
-    if (k <= .02) return;
-    c.save(); c.translate(r.x, gy); c.globalAlpha *= Math.min(1, k * 1.3);
-    // 끌어당기는 범위 표시 (바닥의 초록 점선)
-    c.save(); c.strokeStyle = 'rgba(34,120,58,.6)'; c.lineWidth = 2; c.setLineDash([8, 8]); ell(c, 0, -3, 120, 7); c.stroke(); c.restore();
-    const H = 120 * k;
-    // 줄기: 뿌리 퍼짐 + 나무결 + 옹이
-    const bark = c.createLinearGradient(-11, 0, 11, 0); bark.addColorStop(0, '#8a6038'); bark.addColorStop(.5, '#6b4a2b'); bark.addColorStop(1, '#43301c');
-    c.beginPath(); c.moveTo(-9, -H); c.lineTo(-10, -14); c.quadraticCurveTo(-18, -4, -22, 0); c.lineTo(22, 0); c.quadraticCurveTo(18, -4, 10, -14); c.lineTo(9, -H); c.closePath();
-    c.fillStyle = bark; c.fill(); c.strokeStyle = OL; c.lineWidth = 2; c.stroke();
-    c.strokeStyle = 'rgba(30,20,10,.45)'; c.lineWidth = 1.2; for (let i = -6; i <= 5; i += 4) { c.beginPath(); c.moveTo(i, -H + 8); c.quadraticCurveTo(i + 2, -H / 2, i - 1, -16); c.stroke(); }
-    c.fillStyle = '#3a2814'; c.beginPath(); c.ellipse(-2, -H * .42, 3, 5, 0, 0, 6.3); c.fill();
-    c.fillStyle = '#d9b25a'; c.strokeStyle = OL; c.lineWidth = 1.2; c.fillRect(-12, -8, 24, 6); c.strokeRect(-12, -8, 24, 6); c.fillRect(-11, -H * .62, 22, 5); c.strokeRect(-11, -H * .62, 22, 5);
-    // 참나무 잎 왕관 (잎 뭉치 + 하이라이트)
-    for (const [ox, oy, rx, ry] of [[-18, -H - 4, 14, 9], [18, -H - 4, 14, 9], [0, -H - 17, 18, 12], [-10, -H - 11, 12, 8.5], [10, -H - 11, 12, 8.5]]) {
-      const lg = c.createLinearGradient(ox, oy - ry, ox, oy + ry); lg.addColorStop(0, '#5fc473'); lg.addColorStop(1, '#2a7d3d');
-      c.fillStyle = lg; c.strokeStyle = '#143d20'; c.lineWidth = 1.8; c.beginPath(); c.ellipse(ox, oy, rx, ry, 0, 0, 6.3); c.fill(); c.stroke();
-      c.fillStyle = 'rgba(255,255,255,.3)'; c.beginPath(); c.ellipse(ox - rx * .3, oy - ry * .35, rx * .45, ry * .28, -.3, 0, 6.3); c.fill();
+  // 피뢰침 + 전기줄 (스팀펑크): 하늘에서 떨어져 꽂히는 황동 피뢰침, 활성화되면 아르제안과 이어지는 푸른 전기줄
+  // LROD.len = 땅에 박힌 밑동(yb)에서 유리 구체 중심(= 전기줄 끝)까지의 높이, embed = 땅속으로 박힌 깊이
+  const LROD = { tele: .8, fall: 2600, pre: .6, live: 3.5, fade: .35, len: 70, embed: 6, hw: 12, dmg: 1, cableW: 14, cdMin: 10, cdMax: 14, cd0: 5 };
+  // 선분(a→b)이 pad 만큼 부풀린 박스와 만나는지 (Liang-Barsky): 전기줄 판정 = 두께 2*pad 의 선분 vs 플레이어 박스
+  function segHitsBox(ax, ay, bx, by, bx0, pad) {
+    const x0 = bx0.x - pad, y0 = bx0.y - pad, x1 = bx0.x + bx0.w + pad, y1 = bx0.y + bx0.h + pad, dx = bx - ax, dy = by - ay; let t0 = 0, t1 = 1;
+    for (const [pp, qq] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+      if (pp === 0) { if (qq < 0) return false; } else { const q = qq / pp; if (pp < 0) { if (q > t1) return false; if (q > t0) t0 = q; } else { if (q < t0) return false; if (q < t1) t1 = q; } }
     }
-    c.fillStyle = '#e9a13c'; for (const [ax, ay] of [[-14, -H + 2], [13, -H + 3]]) { c.beginPath(); c.ellipse(ax, ay, 3, 4, 0, 0, 6.3); c.fill(); c.strokeStyle = '#6b3d10'; c.lineWidth = 1; c.stroke(); } // 도토리
-    // 황금 피뢰침 끝
-    c.strokeStyle = '#3a2a0a'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, -H - 26); c.lineTo(0, -H - 44); c.stroke();
-    c.strokeStyle = '#e9c05a'; c.lineWidth = 3; c.stroke();
-    c.fillStyle = r.glow > 0 ? '#ffffff' : '#ffe08a'; c.shadowColor = '#ffe08a'; c.shadowBlur = 10 + 20 * r.glow;
-    c.beginPath(); c.moveTo(0, -H - 54); c.lineTo(5, -H - 44); c.lineTo(0, -H - 36); c.lineTo(-5, -H - 44); c.closePath(); c.fill(); c.shadowBlur = 0; c.strokeStyle = '#8a5a12'; c.lineWidth = 1.2; c.stroke();
-    if (r.glow > 0) { c.globalAlpha *= r.glow; drawBolt(c, 0, -H - 46, rand(-26, 26), -H - 86, 2, '#ffffff', 5, 6); drawBolt(c, 0, -H - 46, rand(-26, 26), -H - 80, 2, '#fff2c2', 5, 6); }
-    c.globalAlpha = 1; for (let i = 0; i < 3; i++) { c.fillStyle = i < r.hits ? '#ff8a3c' : 'rgba(40,40,40,.45)'; c.beginPath(); c.arc(-12 + i * 12, 12, 4, 0, 6.3); c.fill(); c.strokeStyle = OL; c.lineWidth = 1; c.stroke(); }
+    return true;
+  }
+  const BR = '#d9a441', BR_L = '#f4d27a', BR_D = '#8d5e1f', CU = '#c0683c', CU_D = '#7c3a1e';
+  // 피뢰침 본체 (밑동 yb 기준, 위로 그린다): 3톤 셀 셰이딩(좌상단 광원) 황동 막대 · 기어 마디 · 리벳 · 구리 코일 · 유리 구체
+  function drawLRod(c, r, t) {
+    const sh = r.state === 'stuck' ? Math.sin(t * 70) * 1.2 : 0, ch = r.state === 'stuck' ? clamp(r.t / LROD.pre, 0, 1) : 0;
+    c.save(); c.translate(r.x + sh, r.yb);
+    if (r.state === 'fall') { c.strokeStyle = 'rgba(191,227,255,.35)'; c.lineWidth = 2; for (const ox of [-6, 0, 6]) { c.beginPath(); c.moveTo(ox, -LROD.len - 90 - Math.abs(ox) * 6); c.lineTo(ox, -LROD.len - 10); c.stroke(); } } // 낙하 잔상
+    c.lineJoin = 'round'; c.strokeStyle = OL; c.lineWidth = 2;
+    c.fillStyle = BR_D; c.beginPath(); c.moveTo(-5, -2); c.lineTo(0, 12); c.lineTo(5, -2); c.closePath(); c.fill(); c.stroke(); // 땅에 박히는 뾰족한 밑동
+    c.fillStyle = BR; c.fillRect(-4.5, -LROD.len + 6, 9, LROD.len - 8); c.strokeRect(-4.5, -LROD.len + 6, 9, LROD.len - 8); // 막대: 중간톤
+    c.fillStyle = BR_L; c.fillRect(-3.5, -LROD.len + 7, 2.5, LROD.len - 10); c.fillStyle = BR_D; c.fillRect(2, -LROD.len + 7, 2, LROD.len - 10); // 밝은톤 · 어두운톤
+    c.fillStyle = BR_D; c.fillRect(-9, -9, 18, 7); c.strokeRect(-9, -9, 18, 7); c.fillStyle = BR; c.fillRect(-9, -9, 18, 3); // 밑동 받침
+    // 기어 마디 (톱니 + 중심 리벳)
+    c.save(); c.translate(0, -24); c.rotate(r.t * (r.state === 'stuck' ? 6 : 1.5));
+    c.fillStyle = BR; c.beginPath(); for (let i = 0; i < 16; i++) { const an = i * Math.PI / 8, rr = i % 2 ? 9 : 12; c.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); } c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = BR_L; c.beginPath(); c.arc(-2, -2, 5, Math.PI * .6, Math.PI * 1.6); c.lineTo(-2, -2); c.fill();
+    c.fillStyle = BR_D; c.beginPath(); c.arc(0, 0, 3.2, 0, 6.3); c.fill(); c.stroke(); c.restore();
+    // 구리 코일 (사선 감김) + 황동 고리 + 리벳
+    c.fillStyle = CU; c.fillRect(-7, -LROD.len + 10, 14, 24); c.strokeRect(-7, -LROD.len + 10, 14, 24);
+    c.strokeStyle = CU_D; c.lineWidth = 1.6; for (let i = 0; i < 5; i++) { const yy = -LROD.len + 13 + i * 4.6; c.beginPath(); c.moveTo(-7, yy + 2.5); c.lineTo(7, yy - 2.5); c.stroke(); }
+    c.fillStyle = 'rgba(255,200,150,.55)'; c.fillRect(-6, -LROD.len + 11, 2.5, 22);
+    c.strokeStyle = OL; c.lineWidth = 2; c.fillStyle = BR; for (const yy of [-LROD.len + 6, -38]) { c.fillRect(-8, yy, 16, 4); c.strokeRect(-8, yy, 16, 4); }
+    c.fillStyle = BR_L; for (const [rx, ry] of [[-5, -LROD.len + 8], [5, -LROD.len + 8], [-5, -36], [5, -36]]) { c.beginPath(); c.arc(rx, ry, 1.2, 0, 6.3); c.fill(); }
+    // 끝의 유리 구체 + 첨탑
+    c.fillStyle = BR; c.beginPath(); c.moveTo(-3, -LROD.len - 7); c.lineTo(0, -LROD.len - 22); c.lineTo(3, -LROD.len - 7); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = BR_D; c.fillRect(-7, -LROD.len + 3, 14, 4); c.strokeRect(-7, -LROD.len + 3, 14, 4);
+    c.fillStyle = ch > .5 && Math.sin(t * 60) > 0 ? '#ffffff' : '#7fbcff'; c.beginPath(); c.arc(0, -LROD.len, 9, 0, 6.3); c.fill(); c.stroke(); // 구체: 충전 중에는 깜빡인다
+    c.fillStyle = '#bfe3ff'; c.beginPath(); c.arc(-2, -LROD.len - 2, 6, Math.PI * .8, Math.PI * 1.9); c.lineTo(-2, -LROD.len - 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.arc(-4, -LROD.len - 4, 2, 0, 6.3); c.fill();
+    if (ch > 0) { c.globalCompositeOperation = 'lighter'; c.fillStyle = `rgba(120,190,255,${.25 + .4 * ch})`; c.beginPath(); c.arc(0, -LROD.len, 14 + 8 * ch, 0, 6.3); c.fill(); }
+    c.restore();
+  }
+  // 전기줄: 곧은 판정 선분(두께 LROD.cableW) 안쪽에서만 지글거리는 꺾은선 (진폭 5px). 3겹: 넓은 푸른 띠 · 번개색 · 흰 심지
+  function drawCable(c, ax, ay, bx, by, t, k, live) {
+    const len = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / len, ny = (bx - ax) / len, n = Math.max(4, Math.ceil(len / 28)), fr = Math.floor(t * 22);
+    const pts = []; for (let i = 0; i <= n; i++) { const u = i / n, o = (i === 0 || i === n ? 0 : (hr(fr * 5 + i * 3.7) - .5) * 10); pts.push([ax + (bx - ax) * u + nx * o, ay + (by - ay) * u + ny * o]); }
+    c.save(); c.globalAlpha = k; c.lineJoin = 'round'; c.lineCap = 'round';
+    for (const [col, w] of live ? [['rgba(60,130,255,.38)', LROD.cableW], [BOLT_C, 7], [BOLT, 4], ['#ffffff', 1.8]] : [['rgba(191,227,255,.8)', 2]]) {
+      c.strokeStyle = col; c.lineWidth = w; c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+    }
+    c.restore();
+  }
+  // 줄 끝에 고정된 불꽃 노드 (피뢰침이 있던 자리)
+  function drawNode(c, x, y, t, k) {
+    c.save(); c.globalAlpha = k; c.translate(x, y);
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = 'rgba(90,168,255,.35)'; c.beginPath(); c.arc(0, 0, 16 + Math.sin(t * 30) * 3, 0, 6.3); c.fill(); c.globalCompositeOperation = 'source-over';
+    c.strokeStyle = BOLT; c.lineWidth = 2; for (let i = 0; i < 6; i++) { const an = i * 1.047 + t * 5, r0 = 6, r1 = 11 + hr(Math.floor(t * 20) + i) * 8; c.beginPath(); c.moveTo(Math.cos(an) * r0, Math.sin(an) * r0); c.lineTo(Math.cos(an) * r1, Math.sin(an) * r1); c.stroke(); }
+    c.fillStyle = '#ffffff'; c.strokeStyle = BOLT_C; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 6, 0, 6.3); c.fill(); c.stroke();
     c.restore();
   }
 
@@ -455,9 +487,10 @@
       // 3단계: 100~60% 옥좌 → 60~30% 강림(지상전) → 30% 이하 푸른 초월 형태
       this.phase3 = false; this.form = 0; this.zs = []; this.zq = []; this.zqT = 0; this.after = []; this.decor = []; this.finaleDone = false;
       this.phaseMarks = [.6, .3]; this.stage3Hp = .3; this.shock = null; World.argeanStage = 1;
+      this.skyCD = ASKY.cd0; this.skyWave = null; this.skyDir = 1; this.skySaid = false; // 뇌운의 장벽 쿨다운
       this.zb = []; this.eagles = []; this.need = 5; this.dodged = 0; this.fireT = 1; this.holdT = 0; this.wp = null; this.fx = x; this.fy = feetY - 44; this.spentDur = 4; this.eZapGap = 0;
-      // 신화 요소: 성스러운 참나무 피뢰침 · 아이기스 · 다섯 부유석의 심판
-      this.rods = []; this.rodT = 0; this.rodTip = false; this.introDone = false;
+      // 신화 요소: 하늘에서 떨어지는 피뢰침 + 전기줄 · 아이기스 · 다섯 부유석의 심판
+      this.rod = null; this.rodCD = LROD.cd0; this.rodSaid = false; this.introDone = false;
       this.aegis = { on: false, dir: 1, t: 0, deploy: 0, cd: 6, turnT: 0, turnFx: 0, hitFx: 0, said: false };
       this.face = -1;
       this.syncSeat();
@@ -469,7 +502,7 @@
     setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
     facePlayer() { const p = World.player; if (p) this.face = p.cx > this.cx ? 1 : -1; }
     get aegisUp() { return this.aegis.on && this.aegis.deploy <= 0; }
-    hazardsIdle() { return !this.marks.length && !this.queue.length && !this.waves.length && !this.beam && !this.chain && !this.zs.length && !this.zq.length; }
+    hazardsIdle() { return !this.rod && !this.skyWave && !this.marks.length && !this.queue.length && !this.waves.length && !this.beam && !this.chain && !this.zs.length && !this.zq.length; }
 
     // 막혔을 때 피드백 (옥좌의 장벽)
     hurt(dmg, src, o) {
@@ -493,7 +526,7 @@
     die() {
       this.hp = 0; this.down = true; this.active = false;
       this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.thrust = null;
-      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.rods = []; this.aegis.on = false;
+      this.spear = undefined; this.cast = false; this.glow = false; this.alpha = 1; this.ghost = null; this.zs = []; this.zq = []; this.after = []; this.shock = null; this.zb = []; this.eagles = []; this.rod = null; this.aegis.on = false; this.skyWave = null;
       if (!this.phase2) { this.phase2 = true; this.throneOn = false; this.landGround(); }
       this.setState('down');
       this.flashT = .4; UI.flash('#ffffff', .7);
@@ -513,22 +546,37 @@
       return pk;
     }
 
-    // 성스러운 참나무 피뢰침: 낙뢰를 끌어당긴다 (3번 맞으면 쓰러지고 4초 뒤 다른 곳에 다시 자란다)
-    updateRods(dt) {
-      const a = this.arena, gy = this.gy;
-      const on = this.active && !this.down && !this.phase3 && this.state !== 'transition' && this.state !== 'awaken';
-      for (const r of this.rods) { r.t += dt; r.glow = Math.max(0, r.glow - dt * 2); if (r.state === 'grow' && r.t >= .6) r.state = 'alive'; if (r.state === 'break' && r.t >= .5) r.state = 'gone'; }
-      this.rods = this.rods.filter(r => r.state !== 'gone');
-      if (!on) return;
-      this.rodT -= dt;
-      if (this.rods.filter(r => r.state !== 'break').length < 2 && this.rodT <= 0) {
-        for (let tr = 0; tr < 14; tr++) {
-          const x = rand(a.x0 + 150, a.x1 - 150);
-          if (this.rods.some(r => Math.abs(r.x - x) < 360) || (!this.phase2 && Math.abs(x - this.homeX) < 140)) continue;
-          this.rods.push({ x, hits: 0, glow: 0, state: 'grow', t: 0 }); this.rodT = this.rods.length < 2 ? .8 : 0; sfx('open');
-          if (!this.rodTip) { this.rodTip = true; UI.toast('참나무 피뢰침', '낙뢰는 가까운 참나무 기둥에 끌려가요. 기둥 곁에 서면 안전해요'); }
-          break;
+    // 피뢰침 + 전기줄 (1·2단계): 하늘에서 피뢰침이 떨어져 꽂히고(예고 0.8초), 0.6초 깜빡이는 가는 선 뒤 아르제안과 피뢰침 끝 사이에 전기줄이 3.5초 생긴다.
+    // 줄이 켜지는 순간 피뢰침은 사라지고 그 자리에 불꽃 노드만 남는다. 줄의 아르제안 쪽 끝은 몸을 따라간다. 한 번에 하나, 쿨다운 10~14초 (모두 dt 로만).
+    rodReady() { return this.rodCD <= 0 && !this.phase3 && this.hp > this.maxHp * .3 && this.hazardsIdle() && !this.thrust && !this.ring2 && this.ringPending == null && !this.aegis.on; }
+    rodAnchor() { return this.phase2 ? { x: this.cx, y: this.cy - 10 } : { x: this.homeX, y: this.throneY - 34 }; }
+    rodNode(r) { return { x: r.x, y: this.gy + LROD.embed - LROD.len }; }
+    startRod() {
+      const a = this.arena, p = World.player, an = this.rodAnchor(); let x = null;
+      for (let i = 0; i < 16 && x === null; i++) { const cx = rand(a.x0 + 120, a.x1 - 120); if (Math.abs(cx - an.x) > 260 && (!p || Math.abs(cx - p.cx) > 90)) x = cx; } // 줄이 길게 가로지르도록 몸에서 멀리, 프로메 바로 위는 피한다
+      if (x === null) x = an.x < (a.x0 + a.x1) / 2 ? a.x1 - 160 : a.x0 + 160;
+      this.rod = { x, yb: -700, state: 'tele', t: 0, hit: false, cHit: false }; sfx('warn'); hum();
+      if (!this.rodSaid) { this.rodSaid = true; UI.toast('피뢰침과 전기줄', '피뢰침이 꽂히면 전기줄이 생겨요. 점프나 대시로 넘으세요 (낮은 줄은 엎드려도 돼요)'); }
+    }
+    updateRod(dt) {
+      const r = this.rod; if (!r) return;
+      const p = World.player, gy = this.gy, an = this.rodAnchor(), nd = this.rodNode(r); r.t += dt;
+      if (r.state === 'tele') { if (r.t >= LROD.tele) { r.state = 'fall'; r.t = 0; r.yb = gy - 640; sfx('slash3'); } }
+      else if (r.state === 'fall') {
+        r.yb = Math.min(gy + LROD.embed, r.yb + LROD.fall * dt);
+        if (!r.hit && p && overlap({ x: r.x - LROD.hw, y: r.yb - LROD.len - 14, w: LROD.hw * 2, h: LROD.len + 20 }, p) && p.damage(LROD.dmg, { cx: r.x })) r.hit = true; // 좁은 낙하 판정 (예고만 보면 피한다)
+        if (r.yb >= gy + LROD.embed) { r.state = 'stuck'; r.t = 0; World.shake(4, .15); zap(false); sfx('boom'); Particles.burst(r.x, gy - 2, 12, { color: BR_L, glow: true, max: 260, g: 500 }); }
+      } else if (r.state === 'stuck') {
+        if (r.t >= LROD.pre) { // 줄 활성화: 피뢰침 분해
+          r.state = 'cable'; r.t = 0; zap(true); World.shake(5, .2); sfx('open');
+          Particles.burst(nd.x, nd.y, 18, { color: BR_L, glow: true, max: 340, g: 500 }); Particles.burst(nd.x, nd.y, 12, { color: BOLT, glow: true, max: 300 });
         }
+      } else if (r.state === 'cable') {
+        if (p && segHitsBox(an.x, an.y, nd.x, nd.y, p, LROD.cableW / 2) && p.damage(LROD.dmg, { cx: p.cx > nd.x ? nd.x : an.x })) { r.cHit = true; Particles.burst(p.cx, p.cy, 8, { color: BOLT, glow: true, max: 220 }); }
+        if (Math.random() < dt * 25) { const u = Math.random(); Particles.add({ x: lerp(an.x, nd.x, u), y: lerp(an.y, nd.y, u), vx: rand(-40, 40), vy: rand(-40, 20), life: .3, size: 2.5, color: Math.random() < .5 ? BOLT : '#ffffff', glow: true }); }
+        if (r.t >= LROD.live) { r.state = 'fade'; r.t = 0; }
+      } else if (r.state === 'fade') {
+        if (r.t >= LROD.fade) { this.rod = null; this.rodCD = rand(LROD.cdMin, LROD.cdMax); Particles.burst(nd.x, nd.y, 8, { color: BOLT, glow: true, max: 200 }); }
       }
     }
     // 아이기스(2단계): 5초 동안 정면 방어, 1.4초마다 방패가 프로메 쪽으로 돌아선다
@@ -540,7 +588,7 @@
         ae.t += dt; ae.deploy = Math.max(0, ae.deploy - dt); ae.turnT -= dt;
         if (ae.turnT <= 0 && ae.deploy <= 0 && p) { const nd = p.cx > this.cx ? 1 : -1; if (nd !== ae.dir) { ae.dir = nd; ae.turnFx = .25; sfx('blink'); } ae.turnT = 1.4; }
         if (ae.t >= 5) { ae.on = false; ae.cd = rand(7, 9); }
-      } else if (this.state !== 'transition' && this.state !== 'awaken') {
+      } else if (this.state !== 'transition' && this.state !== 'awaken' && this.state !== 'skyTele' && this.state !== 'skyWave') { // 뇌운의 장벽 중에는 방패를 펴지 않는다
         ae.cd -= dt;
         if (ae.cd <= 0) { ae.on = true; ae.t = 0; ae.deploy = .5; ae.turnT = 1.4; ae.dir = p && p.cx > this.cx ? 1 : -1; sfx('open'); if (!ae.said) { ae.said = true; UI.bubble(this, '…이지스. 정면으로는 닿지 않는다.', 2.6); } }
       }
@@ -673,12 +721,8 @@
     }
     spawnMark(q) {
       const p = World.player;
-      let x = q.x === null ? clamp((p ? p.cx : this.cx) + rand(-24, 24), this.arena.x0 + 20, this.arena.x1 - 20) : q.x, rod = null;
-      if (!q.col) { // 일반 낙뢰는 가까운(120px 이내) 참나무 피뢰침으로 끌려간다
-        let best = 120; for (const r of this.rods) if (r.state === 'alive' && Math.abs(r.x - x) < best) { best = Math.abs(r.x - x); rod = r; }
-        if (rod) x = rod.x;
-      }
-      this.marks.push({ x, t: 0, tele: q.tele, hit: false, col: q.col, w: q.w || 52, rod, big: !!q.big });
+      let x = q.x === null ? clamp((p ? p.cx : this.cx) + rand(-24, 24), this.arena.x0 + 20, this.arena.x1 - 20) : q.x;
+      this.marks.push({ x, t: 0, tele: q.tele, hit: false, col: q.col, w: q.w || 52, big: !!q.big });
     }
     updateHazards(dt) {
       const p = World.player, gy = this.gy;
@@ -689,12 +733,21 @@
         if (!m.hit && m.t >= m.tele) {
           m.hit = true; zap(false); World.shake(4, .12);
           Particles.burst(m.x, gy - 4, 10, { color: BOLT, glow: true, max: 240, g: 400 });
-          if (m.rod) { m.rod.hits++; m.rod.glow = 1; sfx('beep'); if (m.rod.hits >= 3) { m.rod.state = 'break'; m.rod.t = 0; this.rodT = 4; Particles.burst(m.rod.x, gy - 60, 14, { color: '#d9b25a', glow: true, max: 260, g: 500 }); } }
           if (m.big) { World.shake(7, .2); zap(true); }
           if (p && overlap({ x: m.x - (m.w || 52) / 2, y: 0, w: m.w || 52, h: gy }, p)) p.damage(2, { cx: m.x });
         }
       }
       this.marks = this.marks.filter(m => m.t < m.tele + .25);
+      // 뇌운의 장벽: 지면 위 ASKY.gap 보다 높은 곳 전부가 위험한 가로 이동 띠 (엎드린 박스 34px 은 4px 아래로 지나간다)
+      const sw = this.skyWave;
+      if (sw) {
+        sw.t += dt; sw.x += sw.dir * ASKY.speed * dt;
+        if (!sw.hit && p && overlap({ x: sw.x - ASKY.w / 2, y: ASKY.top, w: ASKY.w, h: gy - ASKY.gap - ASKY.top }, p) && p.damage(ASKY.dmg, { cx: sw.x - sw.dir * 10 })) {
+          sw.hit = true; Particles.burst(p.cx, p.cy, 10, { color: BOLT, glow: true, max: 220 });
+        }
+        if (Math.random() < dt * 40) Particles.add({ x: sw.x - sw.dir * 8, y: rand(Math.max(0, gy - 420), gy - ASKY.gap), vx: -sw.dir * rand(40, 140), vy: rand(-20, 20), life: .3, size: 3, color: Math.random() < .5 ? BOLT : '#ffffff' });
+        if (sw.dir > 0 ? sw.x > this.arena.x1 + 60 : sw.x < this.arena.x0 - 60) this.skyWave = null;
+      }
       // 심판의 고리 (바닥을 따라 퍼지는 전격파)
       for (const w of this.waves) {
         if (w.delay > 0) { w.delay -= dt; continue; }
@@ -783,9 +836,11 @@
 
     // ----- 1페이즈 -----
     startP1Attack() {
-      const pk = this.pick([['bolts', 4], ['ring', 2.5], ['beam', 2.5], ['stones', 2.2]]);
+      const pk = this.rodReady() ? 'rod' : this.pick([['bolts', 4], ['ring', 2.5], ['beam', 2.5], ['stones', 2.2]]);
+      if (pk === 'rod') { this.history.push('rod'); if (this.history.length > 4) this.history.shift(); }
       this.cur = pk; this.setState('p1cast'); this.cast = true;
-      if (pk === 'bolts') this.queueBolts(false);
+      if (pk === 'rod') this.startRod();
+      else if (pk === 'bolts') this.queueBolts(false);
       else if (pk === 'stones') this.startStones();
       else if (pk === 'ring') { hum(); this.ringPending = .7; }
       else if (pk === 'beam') {
@@ -794,14 +849,14 @@
       }
     }
     startTransition() {
-      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = [];
+      this.rod = null; this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = [];
       this.cast = false; this.setState('transition'); this.invul = true;
       sfx('quake'); World.shake(8, .7);
     }
 
     // ----- 3단계: 푸른 초월 형태 -----
     startAwaken() {
-      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.rods = []; this.aegis.on = false;
+      this.marks = []; this.queue = []; this.waves = []; this.beam = null; this.chain = null; this.zs = []; this.zq = []; this.thrust = null; this.zb = []; this.eagles = []; this.rod = null; this.aegis.on = false; this.skyWave = null;
       this.cast = false; this.glow = false; this.spear = undefined; this.alpha = 1; this.ghost = null; this.awSaid = false; this.decorT = 0;
       this.setState('awaken'); this.invul = true; sfx('quake'); World.shake(6, 1);
     }
@@ -842,13 +897,25 @@
       UI.bubble(this, '…이것이 마지막 심판이다.', 2.4); sfx('alarm'); zap(true);
     }
     // ----- 2페이즈 -----
+    // 뇌운의 장벽: 쿨다운이 끝났고 다른 위험(낙뢰·고리·빔·사슬·방패)이 하나도 없을 때만 — 한 번에 하나의 위험
+    skyReady() { return this.skyCD <= 0 && this.phase2 && !this.phase3 && this.hp > this.maxHp * .3 && this.hazardsIdle() && !this.thrust && !this.ring2 && this.ringPending == null && !this.aegis.on; }
+    startSky() {
+      const a = this.arena, p = World.player;
+      this.skyDir = this.cx < (a.x0 + a.x1) / 2 ? -1 : 1; // 아르제안에서 먼 쪽 끝에서 출발해 그를 향해 쓸고 온다 (플레이어가 곁에 붙어 있으면 함께 엎드린다)
+      this.skyCD = rand(ASKY.cdMin, ASKY.cdMax);
+      this.setState('skyTele'); this.cast = true; this.glow = true; this.facePlayer(); sfx('warn'); hum();
+      if (!this.skySaid && p) { this.skySaid = true; UI.bubble(p, '위가 전부 번개야! 아래 틈으로 — ↓ 로 엎드려!', 2.4); }
+    }
     startP2Attack(forced) {
-      const pk = forced || this.pick([['step', 4], ['bolts', 3], ['ring', 2], ['chain', 2.5], ['beam', 1.5], ['stones', 1.6]]);
+      const pk = forced || (this.skyReady() ? 'sky' : this.rodReady() ? 'rod' : this.pick([['step', 4], ['bolts', 3], ['ring', 2], ['chain', 2.5], ['beam', 1.5], ['stones', 1.6]]));
       this.cur = pk;
-      if (pk === 'step') { this.setState('stepOut'); sfx('blink'); }
+      if (pk === 'sky' || pk === 'rod') { this.history.push(pk); if (this.history.length > 4) this.history.shift(); }
+      if (pk === 'sky') this.startSky();
+      else if (pk === 'step') { this.setState('stepOut'); sfx('blink'); }
       else {
         this.setState('cast2'); this.cast = true; this.facePlayer();
-        if (pk === 'bolts') this.queueBolts(true);
+        if (pk === 'rod') this.startRod();
+        else if (pk === 'bolts') this.queueBolts(true);
         else if (pk === 'stones') this.startStones();
         else if (pk === 'ring') { hum(); this.ringPending = .5; this.ring2 = true; }
         else if (pk === 'beam') { const a = this.arena, p = World.player, l2r = p && p.cx > (a.x0 + a.x1) / 2; this.beam = { t: 0, tele: 1.0, dur: 1.8, x0: l2r ? a.x0 + 30 : a.x1 - 30, x1: l2r ? a.x1 - 30 : a.x0 + 30, tx: l2r ? a.x0 + 30 : a.x1 - 30 }; hum(); }
@@ -874,7 +941,9 @@
       this.invul = !this.active || this.down || this.state === 'transition' || this.state === 'awaken' || this.alpha < .3 ||
         (!this.phase2 && !(this.state === 'window' || (this.state === 'descend' && this.st > .4))) ||
         (this.phase3 && this.state !== 'spent'); // 3단계: 날아다니는 동안은 무적, 에너지가 고갈되어 바닥에 떨어졌을 때만 타격 가능
-      this.updateHazards(dt); this.updateRods(dt); this.updateAegis(dt);
+      this.updateHazards(dt); this.updateRod(dt); this.updateAegis(dt);
+      if (!this.phase3 && this.active && !this.down && this.state !== 'transition' && this.state !== 'awaken') this.rodCD = Math.max(0, this.rodCD - dt); // dt 로만 (슬로모션 대응)
+      if (this.phase2 && !this.phase3 && this.active && !this.down && this.state !== 'transition' && this.state !== 'awaken') this.skyCD = Math.max(0, this.skyCD - dt); // dt 로만 (슬로모션 대응)
       if (this.active && !this.introDone) { this.introDone = true; this.shock = { t: 0 }; zap(true); World.shake(5, .3); UI.flash('#ffffff', .3); } // 왕좌 의식: 등장 연출
       // 3단계 연출: 초월 형태 수치 · 번개 스파크 · 잔상 · 충격파 · 하늘 번개
       World.argeanStage = this.phase3 ? 3 : this.phase2 ? 2 : 1;
@@ -945,6 +1014,19 @@
         case 'cast2':
           if (this.st > .5) this.cast = false;
           if (this.st > .7 && this.hazardsIdle() && this.ringPending == null) { this.setState('recover'); this.recDur = .6; }
+          break;
+        // --- 뇌운의 장벽: 예고(0.9초) → 가로 번개 띠가 아레나를 가로지른다 → 지나가는 동안과 직후(1.4초) 방패 없이 무방비 ---
+        case 'skyTele':
+          this.facePlayer(); this.cast = true; this.glow = true;
+          if (this.st >= ASKY.tele) {
+            const a2 = this.arena; this.skyWave = { x: this.skyDir > 0 ? a2.x0 - ASKY.w / 2 : a2.x1 + ASKY.w / 2, dir: this.skyDir, t: 0, hit: false };
+            this.setState('skyWave'); zap(true); World.shake(4, .2); sfx('slash3');
+          }
+          break;
+        case 'skyWave':
+          this.facePlayer();
+          if (this.st > .4) { this.cast = false; this.glow = false; }
+          if (!this.skyWave || this.st > 6) { this.skyWave = null; this.cast = false; this.glow = false; this.setState('recover'); this.recDur = ASKY.rec; }
           break;
         case 'stepOut':
           this.alpha = Math.max(0, 1 - this.st / .25);
@@ -1025,10 +1107,73 @@
       }
     }
 
+    drawSkyTele(c, gy, t) {
+      const ar = this.arena, k = clamp(this.st / ASKY.tele, 0, 1), gapY = gy - ASKY.gap, rise = 700 * easeOut(k), W2 = ar.x1 - ar.x0, d = this.skyDir;
+      c.save();
+      c.fillStyle = `rgba(255,60,70,${.08 + .12 * k})`; c.fillRect(ar.x0, gapY - rise, W2, rise);
+      c.beginPath(); c.rect(ar.x0, gapY - rise, W2, rise); c.clip(); // 붉은 줄무늬 (사선)
+      c.strokeStyle = `rgba(255,90,100,${.2 + .35 * k})`; c.lineWidth = 7; c.beginPath();
+      for (let x = ar.x0 - 700; x < ar.x1; x += 30) { c.moveTo(x, gapY); c.lineTo(x + 700, gapY - 700); }
+      c.stroke(); c.restore();
+      const pulse = .5 + Math.sin(t * 14) * .5;
+      c.fillStyle = `rgba(90,235,140,${.26 + .12 * pulse})`; c.fillRect(ar.x0, gapY, W2, ASKY.gap); // 안전한 틈
+      c.fillStyle = 'rgba(190,255,210,.95)'; c.fillRect(ar.x0, gapY - 1.5, W2, 3);
+      // 구름이 몰려오는 쪽 끝: 푸른 구름 기둥이 점점 짙어진다 + 진행 방향 화살표
+      const ex = d > 0 ? ar.x0 : ar.x1 - 30;
+      c.fillStyle = `rgba(40,80,170,${.25 + .45 * k})`; c.fillRect(ex, gapY - 420 * k, 30, 420 * k);
+      c.fillStyle = `rgba(191,227,255,${.4 + .5 * pulse})`; c.fillRect(ex + (d > 0 ? 26 : 0), gapY - 420 * k, 4, 420 * k);
+      c.fillStyle = `rgba(210,235,255,${.45 + .4 * k})`;
+      for (let i = 1; i <= 5; i++) { const ax = lerp(ar.x0, ar.x1, d > 0 ? i / 6 : 1 - i / 6), ay = gapY - 70; c.beginPath(); c.moveTo(ax + d * 16, ay); c.lineTo(ax - d * 8, ay - 13); c.lineTo(ax - d * 8, ay + 13); c.closePath(); c.fill(); }
+      const pl = World.player;
+      if (pl) { // "엎드려!(↓)"
+        c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(10,25,45,.88)';
+        const tx = clamp(pl.cx, ar.x0 + 60, ar.x1 - 60), ty = gy - 104 - (Math.sin(t * 10) > 0 ? 2 : 0);
+        c.strokeText('엎드려!(↓)', tx, ty); c.fillStyle = '#c8ffd9'; c.fillText('엎드려!(↓)', tx, ty);
+      }
+    }
+    // 번개 띠: 판정 박스(x±w/2, 위쪽 끝 ~ 바닥-38) 안쪽에만 그린다. 아래 가장자리가 안전한 틈의 윗선.
+    drawSkyWave(c, sw, gy, t) {
+      const hw = ASKY.w / 2, x0 = sw.x - hw, bot = gy - ASKY.gap, top = Math.max(ASKY.top, bot - 760), h = bot - top, d = sw.dir;
+      c.save();
+      c.fillStyle = 'rgba(22,48,110,.82)'; c.fillRect(x0, top, ASKY.w, h); // 폭풍 구름 기둥
+      c.fillStyle = 'rgba(70,130,235,.55)'; c.fillRect(x0 + (d > 0 ? ASKY.w * .45 : 0), top, ASKY.w * .55, h); // 앞쪽(진행 방향)이 더 밝다
+      c.beginPath(); c.rect(x0, top, ASKY.w, h); c.clip();
+      const fr = Math.floor(t * 18); // 번개 가지: 18Hz 로 모양이 바뀐다
+      for (let i = 0; i < 3; i++) {
+        c.beginPath(); let x = x0 + ASKY.w * (.2 + .3 * i);
+        c.moveTo(x, top);
+        for (let y = top + 36, n = 0; y < bot; y += 36, n++) { x = x0 + ASKY.w * (.12 + .76 * hr(fr * 7 + i * 13 + n)); c.lineTo(x, y); }
+        c.lineTo(x0 + ASKY.w * (.2 + .3 * i), bot);
+        c.strokeStyle = 'rgba(90,168,255,.8)'; c.lineWidth = 7; c.stroke();
+        c.strokeStyle = '#eaf6ff'; c.lineWidth = 2.5; c.stroke();
+      }
+      c.fillStyle = '#eaf6ff'; c.fillRect(d > 0 ? x0 + ASKY.w - 5 : x0, top, 5, h); // 선두의 밝은 선
+      c.restore();
+      for (let i = 0; i < 4; i++) { const bx = x0 + hw * .5 * i + hw * .25; c.fillStyle = 'rgba(22,48,110,.95)'; c.beginPath(); c.arc(bx, bot - 6, 8, Math.PI, 0); c.fill(); } // 구름 밑자락 (아랫변 = 틈의 윗선)
+      c.fillStyle = '#eaf6ff'; c.fillRect(x0, bot - 2, ASKY.w, 2);
+    }
+
     draw(c) {
       const gy = this.gy, t = this.t, lv = World.lv;
-      // 성스러운 참나무 피뢰침
-      for (const r of this.rods) drawOakRod(c, r, gy, t);
+      // 피뢰침 + 전기줄 + 불꽃 노드
+      const rd = this.rod;
+      if (rd) {
+        const an = this.rodAnchor(), nd = this.rodNode(rd);
+        if (rd.state === 'tele') { // 바닥 예고: 붉은 표식 + 위에서 내려오는 점선
+          const k = clamp(rd.t / LROD.tele, 0, 1), pu = .5 + .5 * Math.sin(t * 24);
+          c.save(); c.fillStyle = `rgba(255,70,80,${.18 + .3 * k})`; c.beginPath(); c.ellipse(rd.x, gy - 2, 34 - 10 * k, 7, 0, 0, 6.3); c.fill();
+          c.strokeStyle = `rgba(255,120,130,${.5 + .4 * pu})`; c.lineWidth = 2.5; c.beginPath(); c.ellipse(rd.x, gy - 2, 34 - 10 * k, 7, 0, 0, 6.3); c.stroke();
+          c.setLineDash([10, 10]); c.strokeStyle = `rgba(255,150,150,${.2 + .4 * k})`; c.lineWidth = 2; c.beginPath(); c.moveTo(rd.x, gy - 4); c.lineTo(rd.x, gy - 560); c.stroke(); c.setLineDash([]);
+          c.fillStyle = `rgba(255,190,190,${.4 + .5 * k})`; c.beginPath(); c.moveTo(rd.x, gy - 18); c.lineTo(rd.x - 8, gy - 34); c.lineTo(rd.x + 8, gy - 34); c.closePath(); c.fill(); c.restore();
+        }
+        if (rd.state === 'fall' || rd.state === 'stuck') drawLRod(c, rd, t);
+        if (rd.state === 'stuck' && Math.sin(t * 50) > -.2) drawCable(c, an.x, an.y, nd.x, nd.y, t, .45 + .4 * clamp(rd.t / LROD.pre, 0, 1), false); // 켜지기 전 깜빡이는 가는 선
+        if (rd.state === 'cable' || rd.state === 'fade') {
+          const k = rd.state === 'fade' ? 1 - rd.t / LROD.fade : 1;
+          drawCable(c, an.x, an.y, nd.x, nd.y, t, k, true); drawNode(c, nd.x, nd.y, t, k);
+          c.save(); c.globalAlpha = k; c.fillStyle = BOLT; c.strokeStyle = BOLT_C; c.lineWidth = 2; c.beginPath(); c.arc(an.x, an.y, 7, 0, 6.3); c.fill(); c.stroke(); c.restore(); // 아르제안 쪽 접점
+        }
+      }
       // 낙뢰 예고 · 낙뢰 (부유석 낙뢰는 각자의 색 + 어두운 윤곽으로 밝은 대리석 위에서도 잘 보인다)
       for (const m of this.marks) {
         const col = m.col || null, hw = (m.w || 52) / 2;
@@ -1183,6 +1328,9 @@
       if (this.state === 'thrust' && this.st < .2) {
         const y = this.feet - 41; drawBolt(c, this.cx + this.face * 50, y, this.cx + this.face * 230, y, 4, BOLT, 8, 8);
       }
+      // 뇌운의 장벽: 예고(안전한 바닥 틈은 초록 · 위험 영역은 붉은 줄무늬) + 번개 띠. 면과 선으로만 그린다 (그림자·블러 없음)
+      if (this.state === 'skyTele') this.drawSkyTele(c, gy, t);
+      if (this.skyWave) this.drawSkyWave(c, this.skyWave, gy, t);
       // 순간이동 목표 잔상
       if (this.ghost) {
         c.save(); c.globalAlpha = .3 + .25 * Math.sin(t * 30);
@@ -1351,7 +1499,7 @@
 
   BOSSES.argean = {
     id: 'argean', order: 5, name: '아르제안', title: '데미우르고스 아르제안', ref: '제우스', place: '제니스 정상',
-    desc: '아에테르의 최고 권력자. 다섯 부유석의 심판·참나무 피뢰침·아이기스 방패로 싸우다 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 푸른 번개창을 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 주기적으로 둥글게 번개를 방출한다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능.',
+    desc: '아에테르의 최고 권력자. 다섯 부유석의 심판·하늘에서 떨어지는 피뢰침과 전기줄·아이기스 방패로 싸우고, 2단계 지상에서는 낮게 깔리는 뇌운의 장벽(↓ 엎드려 피하기)을 쓴다. 체력 30%에서 푸른 초월 형태로 각성해 하늘을 날며 Z자 푸른 번개창을 던지고, 번개 독수리 두 마리가 프로메 곁을 맴돌며 주기적으로 둥글게 번개를 방출한다. 에너지가 고갈되어 떨어진 잠깐만 공격 가능.',
     stars: 5, theme: 'summit', music: 'boss', spawnX: 800, color: '#7fb8ff',
     cls: () => Argean,
     portrait: (c, x, y, s = 1) => {
