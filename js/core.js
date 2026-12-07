@@ -3,7 +3,7 @@
 const W = 1280, H = 720;
 const cvs = document.getElementById('game');
 const ctx = cvs.getContext('2d');
-const G = { scale: 1, t: 0, scene: null, flags: {}, debug: /debug/.test(location.search) };
+const G = { scale: 1, t: 0, scene: null, flags: {}, debug: /debug/.test(location.search), hpFloor: false }; // hpFloor: 보스 도전에서 체력이 10% 밑으로 내려가지 않게 하는 보호 (Shift+P 로 켜고 끔, 기본 꺼짐)
 
 function resize() {
   const s = Math.min(innerWidth / W, innerHeight / H);

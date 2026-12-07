@@ -5,6 +5,10 @@ const GameScene = {
     // 일시정지 (Esc)
     if (UI.pause) { UI.updatePause(dt); return; }
     if (Input.hit('back') && !UI.modules && !UI.choice && !UI.info && World.player && !World.player.downed) { UI.openPause(); return; }
+    // Shift + P: 보스 도전 체력 10% 보호 켜기/끄기 (기본 꺼짐)
+    if (Input.pressed['KeyP'] && (Input.down['ShiftLeft'] || Input.down['ShiftRight']) && !UI.busy()) {
+      G.hpFloor = !G.hpFloor; sfx('beep'); UI.toast(G.hpFloor ? '체력 10% 보호 켜짐' : '체력 10% 보호 꺼짐', G.hpFloor ? '보스 도전에서 체력이 최대 체력의 10% 밑으로 내려가지 않아요' : '보스 도전에서 체력이 0이 되면 쓰러져요');
+    }
     // Shift + H: 보스 체력을 바로 50%로 (2페이즈 진입 확인용)
     if (Input.pressed['KeyH'] && (Input.down['ShiftLeft'] || Input.down['ShiftRight']) && !UI.busy()) {
       const b = World.boss;

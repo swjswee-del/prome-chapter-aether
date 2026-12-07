@@ -355,7 +355,7 @@ class Player extends Entity {
     if (Mods.has('ltaunt') && World.mode !== 'tutorial') { this.boostT = 2.5; sfx('taunt'); UI.bubble(this, 'L을 돌려주마!', 1.4); }
     if (World.mode === 'battle') this.hp = Math.max(1, this.hp - dmg); // 사망 방지: 체력 1 아래로 내려가지 않음
     else if (World.mode === 'bossrush') { // 보스 도전에서는 쓰러질 수 있음
-      this.hp = Math.max(this.maxHp * .1, this.hp - dmg); // 보스전에서는 체력이 10% 밑으로 내려가지 않음
+      this.hp = Math.max(G.hpFloor ? this.maxHp * .1 : 0, this.hp - dmg); // Shift+P 로 켠 경우에만 체력이 10% 밑으로 내려가지 않음
       if (this.hp <= 0 && !this.downed) { this.downed = true; this.ctrl = false; this.vx = 0; World.onPlayerDown && World.onPlayerDown(); }
     }
     return true;
