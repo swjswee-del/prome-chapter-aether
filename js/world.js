@@ -3,6 +3,9 @@
 const LEVELS = {};   // levels.js 에서 채움
 const THEMES = {};   // themes.js 에서 채움
 
+// 그림자 회피 모듈: 슬로 지속 시간(초) · 슬로 중 적의 속도 배율
+const SHADOW_SLOW_SEC = 2, SHADOW_SLOW_RATE = .2;
+
 const World = {
   lv: null, solids: [], oneway: [], ladders: [], winds: [], ents: [],
   player: null, teus: null, boss: null, mode: 'tutorial',
@@ -52,11 +55,11 @@ const World = {
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
     // 전투 중 모듈 창을 열어 두는 동안은 월드를 멈춘다 (보스가 계속 공격하지 않도록)
     if (UI.modules && (this.mode === 'battle' || this.mode === 'bossrush')) return;
-    // 그림자 회피 슬로 모션: 적과 투사체만 느려진다
-    const edt = this.slowT > 0 ? dt * .35 : dt; this.slowT = Math.max(0, (this.slowT || 0) - dt);
+    // 그림자 회피 슬로: 적 · 적의 공격 · 지형 기믹만 느려지고 프로메와 프로메의 공격은 제 속도
+    const edt = this.slowT > 0 ? dt * SHADOW_SLOW_RATE : dt; this.slowT = Math.max(0, this.slowT - dt);
     this.player.update(dt);
     this.teus.update(dt);
-    for (const e of this.ents) if (!e.dead || e.keepDead) e.update(edt);
+    for (const e of this.ents) if (!e.dead || e.keepDead) e.update(e.ally ? dt : edt);
     this.ents = this.ents.filter(e => !e.dead || e.keepDead);
     Particles.update(dt);
     // 카메라: 플레이어 추적, 맵 끝에서는 추적 정지 (카메라 바운드)
@@ -71,7 +74,7 @@ const World = {
     if (this.dust > 0 && Math.random() < this.dust * dt * 30) {
       Particles.add({ x: this.cam.x + rand(0, W), y: this.cam.y + rand(-10, 40), vx: rand(-10, 10), vy: rand(40, 120), g: 200, life: rand(1, 2), size: rand(2, 4), color: 'rgba(180,160,140,.8)' });
     }
-    if (this.lv.update) this.lv.update(dt, this);
+    if (this.lv.update) this.lv.update(edt, this);
   },
 
   draw(c) {
@@ -84,6 +87,7 @@ const World = {
     c.save(); c.translate(-cam.x, -cam.y);
     if (th.world) th.world(c, cam, this.t, this.lv, this); else this.debugGeom(c);
     if (this.lv.drawProps) this.lv.drawProps(c, this.t, this);
+    if (this.mode !== 'bossrush' && !this.dark) drawObstacleMarks(c, this, cam);
     const order = [...this.ents].sort((a, b) => (a.z || 0) - (b.z || 0));
     for (const e of order) if ((e.z || 0) < 5) e.draw(c);
     this.player.draw(c);
@@ -104,6 +108,8 @@ const World = {
     }
     // 어둠 (숨겨진 방)
     if (this.dark > 0) this.drawDark(c, cam);
+    // 어두운 방에서는 장애물 표시가 암전에 묻히지 않도록 그 위에 그린다
+    if (this.mode !== 'bossrush' && this.dark) { c.save(); c.translate(-cam.x, -cam.y); drawObstacleMarks(c, this, cam); c.restore(); }
     // 경보등
     if (this.alarm > 0) {
       const a = (.18 + Math.sin(this.t * 6) * .12) * this.alarm;

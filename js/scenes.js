@@ -206,7 +206,7 @@ const TitleScene = {
     // 테우스 — 위아래로
     if (IMG.teus && IMG.sky) {
       const bob = Math.sin(t * 2.1) * 5;
-      c.drawImage(IMG.teus, 1577 * k, 692 * k + bob, 80 * k, 71 * k);
+      c.drawImage(IMG.teus, 1577 * k, 800 * k + bob, 80 * k, 71 * k); // 메뉴(크레딧) 아래에 띄운다
     }
     c.restore();
 

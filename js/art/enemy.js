@@ -8,7 +8,7 @@ const EnemyArt = (() => {
   const LINE = 'rgba(28,31,51,.88)';
   const ALERT = '#ff3d4f'; // 예고(충전·베기) 전용 선명한 적색
   const STEEL = { base: '#d0d5df', shade: '#a2aabc', deep: '#7f889c', hi: '#e6e9f0', joint: '#434a5a', jointD: '#2b303e', line: LINE, glow: '#d9515f', visor: '#141828', holo: false };
-  const HOLO = { base: 'rgba(95,243,255,.2)', shade: 'rgba(60,190,230,.28)', deep: 'rgba(40,160,210,.36)', hi: 'rgba(200,244,248,.42)', joint: 'rgba(95,243,255,.42)', jointD: 'rgba(60,200,240,.52)', line: '#64d6e6', glow: '#64d6e6', visor: 'rgba(8,60,80,.7)', holo: true };
+  const HOLO = { base: 'rgba(70,200,230,.42)', shade: 'rgba(40,160,205,.52)', deep: 'rgba(25,125,180,.62)', hi: 'rgba(200,244,248,.66)', joint: 'rgba(60,190,225,.66)', jointD: 'rgba(30,140,195,.76)', line: '#1d86ad', glow: '#64d6e6', visor: 'rgba(8,60,80,.82)', holo: true };
   let FACE = 1; // 화면 기준 빛 방향 유지용 (그늘은 화면 오른쪽 아래)
 
   const ease = k => 1 - Math.pow(1 - k, 3);
@@ -67,7 +67,7 @@ const EnemyArt = (() => {
     FACE = face;
     c.save(); c.translate(x, y); c.scale(face, 1);
     if (st.flash) c.filter = (c.filter && c.filter !== 'none' ? c.filter + ' ' : '') + 'brightness(2.5)';
-    if (holo) { c.globalAlpha = .75; if (Math.sin(t * 7.3) > .955 || Math.sin(t * 2.9) > .985) c.translate(Math.sin(t * 91) * 2, 0); } // 홀로그램 글리치
+    if (holo) { c.globalAlpha = .92;if (Math.sin(t * 7.3) > .955 || Math.sin(t * 2.9) > .985) c.translate(Math.sin(t * 91) * 2, 0); } // 홀로그램 글리치
     const ph = t * 10, sw = Math.sin(ph);
     const bob = walk ? Math.abs(sw) * 1.6 : Math.sin(t * 2) * .5;
     const crouch = charge ? 2.2 : 0;

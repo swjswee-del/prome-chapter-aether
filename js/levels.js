@@ -278,27 +278,28 @@ SCRIPTS.D1 = async () => {
   }
   UI.quest = null; sfx('clear');
 
-  // D_04 모듈 + 더블점프
+  // D_04 부츠 업그레이드(더블 점프) + 모듈
   lock(true); await wait(.4);
   await say('teus', '저기 박스를 열어보면 크리온이 준비한 선물이 있다고 하던데, 열어볼래?');
-  const box = World.add(new Pickup(300, GY - 20, 'box', { onTake: () => Mods.give('pulse') }));
+  const box = World.add(new Pickup(300, GY - 20, 'box', { onTake: () => { G.flags.boots = true; Mods.give('swift'); UI.toast('부츠 업그레이드', '이제 언제든 공중에서 한 번 더 점프할 수 있다'); } }));
   lock(false); arrow('left'); UI.hint = [['E', '상호작용']];
   await until(() => box.taken);
   arrow(null); lock(true); await wait(.8);
-  await say('teus', '크리온이 요새 뭔가를 만들고 있던 것 같더니 \'모듈\'이었구나! (E)를 눌러서 모듈 창을 연 다음에 장착해 봐!');
+  await say('teus', '크리온이 네 부츠를 업그레이드해 줬어! 펄스 엔진을 부츠에 아예 심어 놔서, 이제부터는 언제든 공중에서 한 번 더 밟을 수 있어.');
+  await say('teus', '그리고 이건 \'모듈\'이네! (E)를 눌러서 모듈 창을 연 다음에 장착해 봐!');
   lock(false); UI.hint = [['E', '모듈 창']];
-  UI.quest = { text: '모듈 창(E)에서 펄스 엔진 모듈 장착' };
-  while (!Mods.has('pulse')) {
+  UI.quest = { text: '모듈 창(E)에서 질주 부츠 모듈 장착' };
+  while (!Mods.has('swift')) {
     await until(() => UI.modules);
     UI.hint = [['← →', '계열'], ['↑↓', '선택'], ['E', '장착'], ['Esc', '닫기']];
     await until(() => !UI.modules);
-    if (!Mods.has('pulse')) { UI.bubble(T(), '모듈 창에서 E를 눌러 장착해야 해!', 2.4); UI.hint = [['E', '모듈 창']]; }
+    if (!Mods.has('swift')) { UI.bubble(T(), '모듈 창에서 E를 눌러 장착해야 해!', 2.4); UI.hint = [['E', '모듈 창']]; }
   }
   UI.quest = null; UI.hint = null; lock(true);
   await UI.infoBox({ title: '모듈 (1/3)', en: 'Module', body: '모듈은 프로메의 장비에 끼워 새로운 능력을 얻는 장치입니다.\n모듈 창(E)에서 ← →로 계열(공격·보조·이동)을 바꾸고, ↑ ↓로 고른 뒤 E로 장착합니다.\n모듈 창은 언제든지 E로 열 수 있습니다.' });
   await UI.infoBox({ title: '모듈 (2/3)', en: 'Module Type', wait: .8, body: '빨간색은 [공격], 초록색은 [보조], 파란색은 [이동] 계열입니다.\n같은 계열은 하나씩만 장착할 수 있고, 장착을 바꾼 모듈은 스테이지를 하나 클리어한 뒤에 다시 바꿀 수 있습니다.' });
   await UI.infoBox({ title: '모듈 (3/3)', en: 'How to get', wait: .8, body: '모듈은 게임을 진행하며 얻을 수 있습니다.\n중간 보스를 쓰러뜨리거나, 데미우르고스의 도면을 손에 넣으면 테우스가 새로운 모듈을 만들어 줍니다.' });
-  await say('teus', '크리온이 손봐 준 부츠 — 공중에서 한 번 더 밟을 수 있어. 자, 내가 발판을 만들어 줄 테니까 저기에 올라가 봐!');
+  await say('teus', '이번엔 업그레이드한 부츠를 시험해 보자. 내가 발판을 만들어 줄 테니까 두 번 점프해서 저기에 올라가 봐!');
   sfx('open');
   World.oneway.push({ x: 640, y: 480, w: 150, h: 14 }, { x: 880, y: 300, w: 180, h: 14, goal: true });
   UI.flash('#5ff3ff', .3);

@@ -28,7 +28,7 @@ loadImages({
   // ?scene=D1 처럼 바로 이동 (테스트용)
   const m = location.search.match(/scene=(\w+)/);
   if (m && LEVELS[m[1]]) {
-    if (/module/.test(location.search)) { Mods.give('pulse', true); Mods.eq.blue = 'pulse'; }
+    if (/module/.test(location.search)) { G.flags.boots = true; Mods.give('swift', true); Mods.eq.blue = 'swift'; }
     Game.goto(m[1], { fromBlack: true });
   } else TitleScene.start();
   requestAnimationFrame(t => { last = t; frame(t); });

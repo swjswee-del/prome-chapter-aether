@@ -114,6 +114,49 @@ function vignette(c, a = .55, col = '0,0,0') {
 function eachSolid(world, cam, fn) { for (const s of world.solids) if (inView(s, cam)) fn(s); }
 function isGround(s, lv) { return lv.ground !== undefined && lv.ground !== null && s.y === lv.ground && s.h > 200; }
 
+// 점프로 넘어야 하는 장애물 표시: 바닥에 놓인 블록과 구덩이 (스토리 모드)
+function hazardStripes(c, x, y, w, h) {
+  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+  c.fillStyle = '#ffd23f'; c.fillRect(x, y, w, h);
+  c.fillStyle = '#1a1626';
+  for (let i = x - h; i < x + w; i += 14) { c.beginPath(); c.moveTo(i, y + h); c.lineTo(i + h, y); c.lineTo(i + h + 7, y); c.lineTo(i + 7, y + h); c.closePath(); c.fill(); }
+  c.restore();
+}
+function obstacleArrow(c, x, y, t) {
+  const by = y + Math.sin(t * 5) * 3;
+  c.beginPath(); c.moveTo(x, by - 12); c.lineTo(x + 11, by); c.lineTo(x + 4, by); c.lineTo(x + 4, by + 7); c.lineTo(x - 4, by + 7); c.lineTo(x - 4, by); c.lineTo(x - 11, by); c.closePath();
+  c.strokeStyle = '#1a1626'; c.lineWidth = 4; c.lineJoin = 'round'; c.stroke(); c.fillStyle = '#ffd23f'; c.fill();
+}
+function drawObstacleMarks(c, world, cam) {
+  const lv = world.lv, gy = lv.ground;
+  if (gy === undefined || gy === null) return;
+  const t = world.t, glow = .55 + .45 * Math.sin(t * 4);
+  c.save();
+  for (const s of world.solids) {
+    if (s.y >= gy || Math.abs(s.y + s.h - gy) > 4 || s.h > 140 || s.w > 300 || !inView(s, cam)) continue;
+    c.strokeStyle = `rgba(255,210,63,${.18 + .22 * glow})`; c.lineWidth = 11; c.strokeRect(s.x, s.y, s.w, s.h);
+    c.strokeStyle = '#1a1626'; c.lineWidth = 6; c.strokeRect(s.x, s.y, s.w, s.h);
+    c.strokeStyle = '#ffd23f'; c.lineWidth = 2.5; c.strokeRect(s.x, s.y, s.w, s.h);
+    hazardStripes(c, s.x + 2, s.y + 2, s.w - 4, 8);
+    obstacleArrow(c, s.x + s.w / 2, s.y - 18, t);
+  }
+  const segs = lv.groundSegs || [];
+  for (let i = 0; i + 1 < segs.length; i++) {
+    const x0 = segs[i][1], x1 = segs[i + 1][0];
+    if (world.ladders.some(l => l.x < x1 && l.x + l.w > x0) || x1 < cam.x - 60 || x0 > cam.x + W + 60) continue; // 사다리 구멍은 제외
+    for (const [x, dir] of [[x0, -1], [x1, 1]]) {
+      const left = dir < 0 ? x - 34 : x;
+      c.fillStyle = '#1a1626'; c.fillRect(left - 2, gy - 3, 38, 13);
+      hazardStripes(c, left, gy - 1, 34, 9);
+      c.fillStyle = `rgba(255,210,63,${.35 + .4 * glow})`; c.fillRect(dir < 0 ? x - 3 : x, gy, 3, 60);
+      obstacleArrow(c, x + dir * 17, gy - 22, t);
+    }
+  }
+  c.restore();
+}
+
+window.drawObstacleMarks = drawObstacleMarks; // world.js 에서 호출 (이 파일은 즉시실행 함수 안)
+
 // 제니스 (하늘섬) — 색조를 입혀 캐시
 const _isl = {};
 function islandCanvas(tint, scale) {
@@ -364,8 +407,8 @@ THEMES.corridor = {
       } else {
         c.fillStyle = '#e9c46a'; c.fillRect(0, 10, 110, 70);
         c.fillStyle = '#222'; c.fillRect(0, 10, 110, 8); c.fillRect(0, 72, 110, 8);
-        c.font = font(14, true); c.fillText('펄스스톤 주의', 10, 50);
-        c.beginPath(); c.moveTo(92, 34); c.lineTo(100, 58); c.lineTo(84, 58); c.closePath(); c.fill();
+        c.font = font(14, true); c.fillText('펄스스톤 주의', 10, 62);
+        c.beginPath(); c.moveTo(55, 23); c.lineTo(64, 40); c.lineTo(46, 40); c.closePath(); c.fill();
       }
       c.restore();
     }

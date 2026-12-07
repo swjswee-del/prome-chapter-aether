@@ -37,7 +37,7 @@ const KEYMAP = {
 };
 const Input = {
   down: {}, pressed: {}, anyPressed: false,
-  mouse: { x: 0, y: 0, click: false, moved: false, wheel: 0 },
+  mouse: { x: 0, y: 0, click: false, moved: false, wheel: 0, held: false },
   held(a) { return KEYMAP[a].some(k => this.down[k]); },
   hit(a) { return KEYMAP[a].some(k => this.pressed[k]); },
   endFrame() { this.pressed = {}; this.anyPressed = false; this.mouse.click = false; this.mouse.moved = false; this.mouse.wheel = 0; },
@@ -56,9 +56,11 @@ function mousePos(e) {
   Input.mouse.x = (e.clientX - r.left) / r.width * W;
   Input.mouse.y = (e.clientY - r.top) / r.height * H;
 }
-cvs.addEventListener('wheel', e => { if (e.ctrlKey) return; Input.mouse.wheel = Math.sign(e.deltaY); e.preventDefault(); }, { passive: false }); // Ctrl+휠(브라우저 확대)은 막지 않음
+cvs.addEventListener('wheel', e => { if (e.ctrlKey) return; Input.mouse.wheel += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY; e.preventDefault(); }, { passive: false }); // Ctrl+휠(브라우저 확대)은 막지 않음
 cvs.addEventListener('mousemove', e => { mousePos(e); Input.mouse.moved = true; });
-cvs.addEventListener('mousedown', e => { mousePos(e); Input.mouse.click = true; Input.anyPressed = true; Audio2.unlock(); });
+cvs.addEventListener('mousedown', e => { mousePos(e); Input.mouse.click = true; Input.mouse.held = true; Input.anyPressed = true; Audio2.unlock(); });
+addEventListener('mouseup', () => { Input.mouse.held = false; });
+addEventListener('blur', () => { Input.mouse.held = false; });
 
 // ===== 스크립트(코루틴) =====
 // 연출 스크립트를 async 함수로 작성하고, 매 프레임 조건을 검사해 진행한다.

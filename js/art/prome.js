@@ -147,7 +147,7 @@ function _prLeg(c, hx, hy, fx, fy, toe, boots, far, t) {
   c.fillStyle = far ? '#2d1c15' : C.bootS; c.fillRect(-4.4, -1.4, 14.4, 1.4);        // 밑창
   c.fillStyle = C.trim; c.fillRect(-3.5, -8.7, 6.9, 1.8);                              // 금색 커프
   c.fillStyle = far ? C.bootS : C.bootH; c.globalAlpha = .6; c.fillRect(-2.2, -6.6, 1.6, 4); c.globalAlpha = 1; // 하이라이트
-  if (boots) { // 펄스 엔진 모듈: 청록 룬 라인
+  if (boots) { // 업그레이드한 부츠: 청록 룬 라인
     c.fillStyle = C.cyan; c.shadowColor = C.cyan; c.shadowBlur = 6; c.fillRect(-2.6, -5.2, 5.6, 1.4); c.fillRect(1, -3, 7, 1); c.shadowBlur = 0;
   }
   c.restore();
@@ -487,7 +487,7 @@ function drawProme(c, x, y, face, st) {
     for (let i = 0; i < 4; i++) { const yy = -14 - i * 14 + Math.sin(t * 40 + i * 2) * 2, L = 24 + i * 7 + (i % 2) * 10; c.lineWidth = 1.6 - i * .15; c.beginPath(); c.moveTo(-16 - (i % 2) * 5, yy); c.lineTo(-16 - L, yy); c.stroke(); }
     c.restore();
   }
-  // 부츠 펄스 엔진 불꽃 (모듈 장착, 점프·대시 중)
+  // 부츠 펄스 엔진 불꽃 (업그레이드 후, 점프·대시 중)
   if (st.boots && P.jets > 0) {
     c.save(); c.globalCompositeOperation = 'lighter';
     for (const f of [P.fF, P.fB]) { const L = 7 + 8 * P.jets + Math.sin(t * 40 + f.x) * 2; const g = c.createLinearGradient(0, f.y, 0, f.y + L); g.addColorStop(0, 'rgba(120,255,255,.9)'); g.addColorStop(1, 'rgba(60,150,255,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(f.x - 1, f.y); c.lineTo(f.x + 5.6, f.y); c.lineTo(f.x + 2.4, f.y + L); c.closePath(); c.fill(); }

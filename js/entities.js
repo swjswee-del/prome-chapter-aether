@@ -72,7 +72,7 @@ class Player extends Entity {
     this.boostT = 0; this.surge = 0; this.surgeT = 0; this.dodgeWin = 0; this.stickyT = 0; this.honeyT = 0;
     this.barrier = false; this.barrierT = undefined; this.repairT = 8; this.drainN = 0; this.windLift = false; this.downed = false; this.dashSpd = 920;
   }
-  get canDouble() { return Mods.has('pulse'); }
+  get canDouble() { return !!(G.flags && G.flags.boots) || World.mode === 'bossrush'; } // 부츠 업그레이드(훈련장) 이후 상시
   dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
   cdMult() { return Mods.has('gaze') ? .6 : 1; }
   heal(n, col = '#6dff9a') { if (this.hp >= this.maxHp) return; this.hp = Math.min(this.maxHp, this.hp + n); sfx('pickup'); for (let i = 0; i < 10; i++) Particles.add({ x: this.cx + rand(-14, 14), y: this.cy + rand(-20, 20), vy: -rand(40, 100), life: .7, size: 4, color: col, glow: true }); }
@@ -93,7 +93,7 @@ class Player extends Entity {
   update(dt) {
     super.update(dt);
     this.surgeT = Math.max(0, (this.surgeT || 0) - dt); if (this.surgeT <= 0) this.surge = 0;
-    this.boostT = Math.max(0, (this.boostT || 0) - dt); this.dodgeWin = Math.max(0, (this.dodgeWin || 0) - dt); this.perfectCD = Math.max(0, (this.perfectCD || 0) - dt); this.dropT = Math.max(0, (this.dropT || 0) - dt);
+    this.boostT = Math.max(0, (this.boostT || 0) - dt); this.dodgeWin = Math.max(0, (this.dodgeWin || 0) - dt); this.dropT = Math.max(0, (this.dropT || 0) - dt);
     // 보조 모듈: 방벽 · 수리 · 크림치즈허니
     const fighting = (World.mode === 'battle' || World.mode === 'bossrush') && !this.downed;
     if (Mods.has('barrier') && fighting) { if (!this.barrier) { this.barrierT = (this.barrierT ?? 15) - dt; if (this.barrierT <= 0) { this.barrier = true; this.barrierT = 15; sfx('open'); } } } else this.barrier = false;
@@ -156,7 +156,7 @@ class Player extends Entity {
 
     // 좌우 이동
     this.stickyT = Math.max(0, (this.stickyT || 0) - dt);
-    const speed = this.stickyT > 0 ? 150 : 300, accel = this.onGround ? 3200 : 2000;
+    const speed = (this.stickyT > 0 ? 150 : 300) * (Mods.has('swift') ? 1.35 : 1) * (this.glide && Mods.has('gale') ? 1.7 : 1), accel = this.onGround ? 3200 : 2000;
     let want = (R ? 1 : 0) - (L ? 1 : 0);
     if ((this.atk && this.onGround) || this.aim) want = 0;
     if (this.knock > 0) { this.knock -= dt; }
@@ -201,7 +201,7 @@ class Player extends Entity {
     // 중력
     const grav = this.glide ? 560 : GRAV;
     this.vy += grav * dt;
-    const maxFall = this.glide ? 96 : 950;
+    const maxFall = this.glide ? (Mods.has('gale') ? 56 : 96) : 950;
     if (this.vy > maxFall) this.vy = this.glide ? lerp(this.vy, maxFall, .25) : maxFall;
     if (this.glide) this.stat.glideT += dt;
     if (this.aim && this.vy > 60) this.vy = 60; // 공중 조준 중에는 천천히 떨어짐
@@ -318,15 +318,11 @@ class Player extends Entity {
     c.restore();
   }
   damage(dmg, from) {
-    if (this.invT > 0 && this.dodgeWin > 0 && !this.dead && World.mode !== 'peace' && !(World.slowT > 0)) {
-      this.dodgeWin = 0;
-      if (Mods.has('shadow')) { // 그림자 회피 모듈: 더 오래 느려지고 피해 2배
-        World.slowT = 1; this.boostT = Math.max(this.boostT, 1.6);
-        sfx('blink'); UI.flash('#6a4dff', .25); UI.bubble(this, '그림자 회피!', 1);
-      } else if (!(this.perfectCD > 0)) { // 기본: 대시로 공격을 아슬아슬하게 피하면 순간적으로 시간이 느려진다
-        World.slowT = .7; this.perfectCD = 1.5;
-        sfx('blink'); UI.flash('#5ff3ff', .2); UI.bubble(this, '회피!', .8);
-      }
+    // 그림자 회피 모듈: 대시로 아슬아슬하게 피하면 적의 시간만 느려진다. 그동안 프로메는 제 속도 · 무적 · 피해 2배
+    if (this.invT > 0 && this.dodgeWin > 0 && !this.dead && World.mode !== 'peace' && !(World.slowT > 0) && Mods.has('shadow')) {
+      this.dodgeWin = 0; World.slowT = SHADOW_SLOW_SEC;
+      this.invT = Math.max(this.invT, SHADOW_SLOW_SEC); this.boostT = Math.max(this.boostT, SHADOW_SLOW_SEC);
+      sfx('blink'); UI.flash('#6a4dff', .25); UI.bubble(this, '그림자 회피!', 1);
     }
     if (this.invT > 0 || this.dead || this.hidden || World.mode === 'peace') return false;
     if (this.barrier) { // 부유석 방벽이 피해를 막음
@@ -510,6 +506,9 @@ class ThunderStrike extends Entity {
     c.stroke(); c.restore();
   }
 }
+
+// 프로메의 공격은 그림자 회피 슬로 중에도 느려지지 않는다
+for (const C of [PlayerShot, PlayerPellet, FanBlast, Blast, PlayerBoomerang, ThunderStrike]) C.prototype.ally = true;
 
 // ----- 테우스 -----
 class Teus extends Entity {

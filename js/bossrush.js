@@ -12,7 +12,7 @@ const BossRush = {
   // 타이틀 → 보스 도전
   start() {
     G.flags = {}; World.player = null;
-    if (!G.bossRushLoadout) { Mods.reset(); Mods.eq = { red: 'cannon', green: 'regen', blue: 'pulse' }; G.bossRushLoadout = true; }
+    if (!G.bossRushLoadout) { Mods.reset(); Mods.eq = { red: 'cannon', green: 'regen', blue: 'swift' }; G.bossRushLoadout = true; }
     // 보스 도전에서는 모든 모듈 사용 가능 (계열별로 정렬)
     const order = { red: 0, green: 1, blue: 2 };
     for (const id of Object.keys(MODULES)) Mods.give(id, true);
@@ -152,7 +152,7 @@ const ModuleSelectScene = {
     c.textAlign = 'center';
     c.fillStyle = '#000'; c.fillRect(0, H - 66, W, 66);
     c.fillStyle = d.color; c.font = font(17, true); c.fillText(`VS ${d.title}`, W / 2, H - 38);
-    c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14); c.fillText('← → 계열    ↑ ↓ 선택    [E] 장착 / 해제    [Enter] 전투 시작    [Esc] 보스 선택', W / 2, H - 14);
+    c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14); c.fillText('← → 계열    ↑ ↓ · 휠 선택    [E] 장착 / 해제    [Enter] 전투 시작    [Esc] 보스 선택', W / 2, H - 14);
     c.textAlign = 'left';
     if (this.leaving) { c.globalAlpha = Math.min(1, this.leaving * 2); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
   },

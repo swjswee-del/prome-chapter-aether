@@ -8,7 +8,8 @@ const SLOTS = [
   { key: 'blue', name: '이동', color: '#5aa8ff' },
 ];
 const MODULES = {
-  pulse: { name: '펄스 엔진 모듈', slot: 'blue', desc: '공중에서 한 번 더 점프할 수 있다. (더블 점프)', from: '크리온이 손봐 준 부츠용 모듈' },
+  swift: { name: '질주 부츠 모듈', slot: 'blue', desc: '이동 속도가 1.35배 빨라진다.', from: '크리온이 손봐 준 부츠용 모듈' },
+  gale: { name: '돌풍 날개 모듈', slot: 'blue', desc: '활공 중 좌우 속도가 1.7배, 더 천천히 내려온다.', from: '아르제안의 도면 · 하늘을 다스리는 바람' },
   regen: { name: '재생 코어 모듈', slot: 'green', desc: '적을 처치할 때마다 HP를 1 회복한다.', from: '강화 판도라의 코어를 테우스가 개조' },
   cannon: { name: '판도라 캐논 모듈', slot: 'red', desc: '근접 3타 마지막에 붉은 에너지 포가 부채꼴로 터져 나간다.', from: '정찰 드론의 레이저 코어를 테우스가 개조' },
   thunder: { name: '심판의 번개 모듈', slot: 'red', desc: '저격 관통탄에 맞은 적마다 낙뢰가 떨어져 추가 피해 2.', from: '아르제안의 도면 · 푸른 부유석의 힘' },
@@ -16,7 +17,7 @@ const MODULES = {
   turret: { name: '테우스 포탑 모듈', slot: 'green', desc: '테우스가 1.8초마다 가까운 적에게 레이저를 쏜다. (피해 1)', from: '이페스의 도면 · 판도라 조종 회로' },
   ltaunt: { name: '역관광 모듈', slot: 'green', desc: '피격되면 2.5초 동안 주는 피해가 2배. 이마에 L이 빛난다.', from: '엘봇의 밈 데이터 · 「L을 가져가」' },
   blink: { name: '헤르메스 블링크 모듈', slot: 'blue', desc: '대시가 순간이동으로 바뀌어 더 멀리 가고, 공중 대시를 2번 쓸 수 있다.', from: '헬테의 도면 · 이도류의 보법' },
-  shadow: { name: '그림자 회피 모듈', slot: 'blue', desc: '대시로 공격을 아슬아슬하게 피하면 1초간 적의 시간이 느려지고, 1.6초간 주는 피해가 2배가 된다.', from: '오큘러스의 도면 · 감시를 피하는 그림자' },
+  shadow: { name: '그림자 회피 모듈', slot: 'blue', desc: '대시로 아슬아슬하게 피하면 2초간 적만 느려진다. 그동안 무적에 피해 2배.', from: '오큘러스의 도면 · 감시를 피하는 그림자' },
   barrier: { name: '부유석 방벽 모듈', slot: 'green', desc: '피해를 1회 막아 주는 푸른 방벽이 15초마다 생긴다.', from: '아르제안의 도면 · 푸른 부유석의 가호' },
   repair: { name: '수리 드론 모듈', slot: 'green', desc: '체력이 닳아 있으면 8초마다 HP 1을 회복한다.', from: '이페스의 도면 · 판도라 수리 공정' },
   grace: { name: '헤르메스의 가호 모듈', slot: 'green', desc: '피격 후 무적 시간이 0.9초에서 1.8초로 늘어난다.', from: '헬테의 도면 · 날개 달린 신발' },
@@ -69,6 +70,7 @@ const modList = m => Mods.owned.filter(id => MODULES[id].slot === SLOTS[m.tab].k
 const modFirstTab = () => { const i = SLOTS.findIndex(s => Mods.owned.some(id => MODULES[id].slot === s.key)); return i < 0 ? 0 : i; };
 const modTabRect = i => ({ x: MOD_GEO.ix + i * 140, y: MOD_GEO.tabY, w: 132, h: 34 });
 const modRowRect = (m, i) => ({ x: MOD_GEO.ix, y: MOD_GEO.listY + (i - m.scroll) * MOD_GEO.rowS, w: 412, h: MOD_GEO.rowH });
+const modBarRect = () => ({ x: MOD_GEO.ix + 418, y: MOD_GEO.listY, w: 16, h: MOD_GEO.vis * MOD_GEO.rowS - 6 });
 const inRect = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
 
 UI.openModules = function () {
@@ -103,7 +105,20 @@ UI.modInput = function (m, equip, free) {
       const r = modRowRect(m, i);
       if (inRect(mp, r)) { if (mp.moved && m.sel !== i) { m.sel = i; sfx('hover'); } if (mp.click) { m.sel = i; doEquip = true; } }
     }
-    if (mp.wheel && n) { m.sel = clamp(m.sel + mp.wheel, 0, n - 1); }
+    // 휠 · 스크롤바: 목록 자체를 스크롤한다 (트랙패드의 잘게 쪼개진 입력은 모아서 한 칸)
+    const maxS = Math.max(0, n - MOD_GEO.vis);
+    const scrollTo = s => { s = clamp(s, 0, maxS); if (s === m.scroll) return; m.scroll = s; m.sel = clamp(m.sel, s, s + MOD_GEO.vis - 1); sfx('hover'); };
+    if (mp.wheel && n) {
+      m.wheelAcc = (m.wheelAcc || 0) + mp.wheel;
+      if (Math.abs(m.wheelAcc) >= 40) {
+        const d = Math.sign(m.wheelAcc); m.wheelAcc = 0;
+        if (maxS) scrollTo(m.scroll + d); else m.sel = clamp(m.sel + d, 0, n - 1);
+      }
+    }
+    const bar = modBarRect();
+    if (maxS && mp.click && inRect(mp, bar)) m.drag = true;
+    if (!mp.held && !mp.click) m.drag = false;
+    if (maxS && m.drag) { const th = bar.h * MOD_GEO.vis / n; scrollTo(Math.round((mp.y - bar.y - th / 2) / (bar.h - th) * maxS)); }
   }
   list = modList(m);
   if (doEquip && list.length) {
@@ -155,8 +170,11 @@ UI.drawModules = function (c, m) {
   // 목록 (선택한 계열만)
   const iy = G2.listY;
   if (!n) { c.fillStyle = 'rgba(255,255,255,.4)'; c.font = font(15); c.fillText(Mods.owned.length ? `${slot.name} 계열 모듈이 아직 없어요` : '아직 모듈이 없어요', ix + 6, iy + 36); }
-  if (m.scroll > 0) { c.fillStyle = '#5ff3ff'; c.beginPath(); c.moveTo(ix + 406, iy - 8); c.lineTo(ix + 398, iy + 2); c.lineTo(ix + 414, iy + 2); c.fill(); }
-  if (m.scroll + G2.vis < n) { const ay = iy + G2.vis * G2.rowS - 2; c.fillStyle = '#5ff3ff'; c.beginPath(); c.moveTo(ix + 406, ay + 10); c.lineTo(ix + 398, ay); c.lineTo(ix + 414, ay); c.fill(); }
+  if (n > G2.vis) { // 스크롤바 (휠 · 드래그)
+    const bar = modBarRect(), th = bar.h * G2.vis / n, ty = bar.y + (bar.h - th) * m.scroll / (n - G2.vis);
+    c.fillStyle = 'rgba(255,255,255,.1)'; rrect(c, bar.x + 4, bar.y, 8, bar.h, 4); c.fill();
+    c.fillStyle = m.drag ? '#c8fbff' : '#5ff3ff'; rrect(c, bar.x + 4, ty, 8, th, 4); c.fill();
+  }
   list.forEach((id, i) => {
     if (i < m.scroll || i >= m.scroll + G2.vis) return;
     const md = MODULES[id], sel = i === m.sel, r = modRowRect(m, i), on = Mods.has(id), by = r.y;
@@ -172,7 +190,7 @@ UI.drawModules = function (c, m) {
   c.textAlign = 'center';
   if (m.msgT > 0) { c.fillStyle = m.msg.includes('스테이지') ? '#ffb070' : '#ffe08a'; c.font = font(16, true); c.fillText(m.msg, W / 2, y + h - 46); }
   c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14);
-  c.fillText('← → 계열 변경    ↑ ↓ 선택    [E] 장착 / 해제    [Esc] 닫기', W / 2, y + h - 18);
+  c.fillText('← → 계열 변경    ↑ ↓ · 휠 선택    [E] 장착 / 해제    [Esc] 닫기', W / 2, y + h - 18);
   c.textAlign = 'left';
   c.restore();
 };

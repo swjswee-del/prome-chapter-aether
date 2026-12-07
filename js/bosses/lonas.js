@@ -1060,6 +1060,12 @@
     const k = 1.15, off = 17;
     c.save(); c.translate(-off, Math.sin(t * 2) * .8); c.scale(k, k); drawLonas(c, 0, 0, -1, { t, night: 0 }); c.restore();
     c.save(); c.translate(off, Math.sin(t * 2 + 1.6) * .8); c.scale(k, k); drawLonas(c, 0, 0, 1, { t: t + 1.3, night: 1 }); c.restore();
+    // 황금 리라: 등 뒤 리라는 맞댄 자세에서 아르테미스에게 가려지므로, 초상에서는 아폴로 머리 왼쪽 위에 띄운다
+    c.save(); c.translate(-42, -86 + Math.sin(t * 2) * 1.2); c.rotate(-.25); c.strokeStyle = '#7a4a10'; c.lineWidth = 4; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-7, -11); c.quadraticCurveTo(-13, 3, -4, 12); c.moveTo(7, -11); c.quadraticCurveTo(13, 3, 4, 12); c.moveTo(-7, -11); c.lineTo(7, -11); c.stroke();
+    c.strokeStyle = '#ffd65a'; c.lineWidth = 2; c.stroke(); c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = .9;
+    for (const sx of [-3.5, 0, 3.5]) { c.beginPath(); c.moveTo(sx, -11); c.lineTo(sx * .6, 11); c.stroke(); }
+    c.restore();
     c.restore();
   }
 
