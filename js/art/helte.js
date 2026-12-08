@@ -237,34 +237,55 @@ function drawHeWaveTele(c, x0, x1, gy, d, tl, t) {
   });
   c.restore();
 }
-// 두 뱀의 교차 파동: 초록(낮게 깔림) · 보라(위를 덮음). 머리 + 물결 몸통
-function drawHeSnakeWave(c, x, y, w, h, d, t, green) {
-  const [dk, mid, lt] = green ? ['#1f7a4a', '#4fe08a', '#d8ffe6'] : ['#573a9c', '#a97bf0', '#eaddff'];
-  c.save();
-  c.fillStyle = dk; c.strokeStyle = HE_INK; c.lineWidth = 2;
-  c.beginPath(); c.rect(x, y, w, h); c.fill(); c.stroke();
-  c.strokeStyle = mid; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath();
-  for (let yy = y + 6; yy <= y + h - 6; yy += 7) { const xx = x + w / 2 + Math.sin(yy * .09 + t * 14) * (w / 2 - 9); yy === y + 6 ? c.moveTo(xx, yy) : c.lineTo(xx, yy); }
-  c.stroke(); c.strokeStyle = lt; c.lineWidth = 3; c.stroke();
-  const hx = x + (d > 0 ? w : 0), hy = y + h - 15; // 뱀 머리
-  c.fillStyle = mid; c.strokeStyle = HE_INK; c.lineWidth = 2; c.beginPath(); c.ellipse(hx, hy, 14, 10, 0, 0, 6.3); c.fill(); c.stroke();
-  c.fillStyle = lt; c.beginPath(); c.arc(hx + d * 4, hy - 4, 3.4, 0, 6.3); c.fill(); c.fillStyle = HE_INK; c.beginPath(); c.arc(hx + d * 5, hy - 4, 1.8, 0, 6.3); c.fill();
-  c.restore();
-  heLabel(c, green ? '점프' : '엎드려', x + w / 2, green ? y - 8 : y + h - 40, green ? '#b9ffd0' : '#e2c4ff', 15);
-}
-// 교차 예고: 두 갈래의 길(높이가 뒤바뀐다)과 색 안내
-function drawHeTwinTele(c, x0, gy, d, greenFirst, k, t, a) {
-  c.save(); c.lineWidth = 3; c.setLineDash([12, 10]); c.lineDashOffset = -t * 60;
-  const end = d > 0 ? a.x1 : a.x0;
-  for (const green of [true, false]) {
-    c.strokeStyle = green ? `rgba(125,255,168,${.35 + .6 * k})` : `rgba(190,140,255,${.35 + .6 * k})`; c.beginPath();
-    for (let i = 0; i <= 20; i++) { const u = i / 20, s = u * u * (3 - 2 * u), y = green ? lerp(gy - 80, gy - 20, s) : lerp(gy - 20, gy - 80, s); i ? c.lineTo(x0 + d * 300 * u, y) : c.moveTo(x0, y); }
-    c.lineTo(end, green ? gy - 20 : gy - 80); c.stroke();
+// 두 뱀의 교차 파동 (처음 보여 준 디자인): 뱀 두 줄이 휘감긴 초승달 파동. 초록 = 점프, 보라 = 엎드려.
+// 그림자 번짐 대신 겹친 반투명 초승달로 빛을 낸다. 보라는 초록 파동을 색상 회전한 색.
+const HE_TWIN_Y = { hi: 84, lo: 22, len: 480 }; // 지면 위 높이(초승달 중심): 높은 쪽 · 낮은 쪽 / 안내 점선 길이
+function heCrescent(c, R, r, off) { c.beginPath(); c.arc(0, 0, R, -Math.PI / 2, Math.PI / 2); c.arc(-off, 0, r, Math.PI / 2, -Math.PI / 2, true); c.closePath(); }
+function drawHeTwinCrescent(c, cx, cy, d, t, green) {
+  const col = green
+    ? { halo: '125,255,168', dark: 'rgba(14,50,30,.85)', light: 'rgba(160,255,190,.95)', coil: ['#1d4430', '#fff7c2'] }
+    : { halo: '255,192,255', dark: 'rgba(59,32,74,.85)', light: 'rgba(255,209,255,.95)', coil: ['#4f315d', '#c0ffff'] };
+  c.save(); c.translate(cx, cy); c.scale(d, 1);
+  c.fillStyle = `rgba(${col.halo},.1)`; heCrescent(c, 36, 24, 14); c.fill();
+  c.fillStyle = `rgba(${col.halo},.16)`; heCrescent(c, 30, 22, 12); c.fill();
+  c.fillStyle = col.dark; heCrescent(c, 24, 20, 10); c.fill();
+  c.fillStyle = col.light; heCrescent(c, 19, 15, 8); c.fill();
+  c.lineWidth = 2.4;
+  for (const ph of [0, Math.PI]) {
+    c.strokeStyle = ph ? col.coil[1] : col.coil[0]; c.beginPath();
+    for (let i = 0; i <= 14; i++) { const k = i / 14, yy = (k - .5) * 40, xx = Math.sin(k * 7 + ph + t * 14) * 7; i ? c.lineTo(xx, yy) : c.moveTo(xx, yy); }
+    c.stroke();
   }
   c.restore();
-  heLabel(c, '초록 = 점프', x0 + d * 190, gy - 158, '#b9ffd0', 18);
-  heLabel(c, '보라 = 엎드려(↓)', x0 + d * 190, gy - 132, '#e2c4ff', 18);
-  heLabel(c, '① ' + (greenFirst ? '초록' : '보라'), x0 + d * 190, gy - 106, greenFirst ? '#b9ffd0' : '#e2c4ff', 15);
+}
+// 파동 한 갈래: 판정 상자는 옅게 비추고(실제 판정 = 이 상자), 중심에 초승달 파동 + 행동 라벨
+function drawHeTwinWave(c, x, y, w, h, d, t, green, cy) {
+  const [r, g, b] = green ? [125, 255, 168] : [200, 140, 255];
+  c.save();
+  c.fillStyle = `rgba(${r},${g},${b},.13)`; c.fillRect(x, y, w, h);
+  c.strokeStyle = `rgba(${r},${g},${b},.55)`; c.lineWidth = 1.5; c.setLineDash([6, 5]); c.strokeRect(x, y, w, h);
+  c.restore();
+  drawHeTwinCrescent(c, x + w / 2, cy, d, t, green);
+  heLabel(c, green ? '점프' : '엎드려', x + w / 2, cy - 30, green ? '#b9ffd0' : '#e2c4ff', 15);
+}
+// 교차 안내: 두 갈래의 길(높이가 도중에 뒤바뀐다) 점선 + 설명 띠. 발사 전(예고)과 파동이 날아가는 동안 계속 보인다
+function drawHeTwinTele(c, x0, gy, d, greenFirst, k, t, a) {
+  c.save(); c.setLineDash([10, 9]); c.lineWidth = 2.5;
+  for (const green of [true, false]) {
+    c.strokeStyle = green ? 'rgba(125,255,168,.5)' : 'rgba(200,140,255,.55)'; c.beginPath();
+    for (let i = 0; i <= 30; i++) {
+      const u = clamp(i / 30 * HE_TWIN_Y.len / 300, 0, 1), s = u * u * (3 - 2 * u), yy = green ? lerp(gy - HE_TWIN_Y.hi, gy - HE_TWIN_Y.lo, s) : lerp(gy - HE_TWIN_Y.lo, gy - HE_TWIN_Y.hi, s);
+      i ? c.lineTo(x0 + d * HE_TWIN_Y.len * i / 30, yy) : c.moveTo(x0, yy);
+    }
+    c.stroke();
+  }
+  c.restore();
+  const cx = x0 + d * 240, cy = gy - 176, s = '높이가 뒤바뀐다 — 초록 = 점프 / 보라 = 엎드려';
+  c.save(); c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const w = c.measureText(s).width + 32;
+  c.fillStyle = 'rgba(8,16,28,.86)'; c.fillRect(cx - w / 2, cy - 17, w, 34); c.strokeStyle = '#7dffa8'; c.lineWidth = 2; c.strokeRect(cx - w / 2, cy - 17, w, 34);
+  c.fillStyle = '#eafff1'; c.fillText(s, cx, cy + 1); c.restore();
+  heLabel(c, '① ' + (greenFirst ? '초록(빠름)' : '보라(빠름)'), x0 + d * 240, cy + 34, greenFirst ? '#b9ffd0' : '#e2c4ff', 15);
 }
 // 전령의 경주 깃발
 function drawHeFlag(c, x, gy, col, shade, t, rise) {
@@ -314,4 +335,54 @@ function drawHeHaste(c, x, feet, face, t, n) {
   for (let i = 0; i < 2 + n * 2; i++) { const y = feet - 12 - (i * 17) % 62, o = (t * 130 + i * 23) % 34; c.beginPath(); c.moveTo(x - face * (20 + o), y); c.lineTo(x - face * (36 + o), y); c.stroke(); }
   c.restore();
   heLabel(c, '속도 ↑' + (n > 1 ? ' ×' + n : ''), x, feet - 96, '#9dffb8', 14);
+}
+
+// 연타 회피 게이지: 경직 밖에서 맞을 때마다 한 칸 차오르고 6칸이 차면 헬테가 사라진다. v[i] = 칸 채움(0~1), pop[i] = 막 찬 칸의 튀는 시간
+function drawHeEvadeGauge(c, x, y, v, pop, n, full, t) {
+  const cw = 13, ch = 8, gap = 3, w = 6 * cw + 5 * gap, x0 = x - w / 2, flash = full && Math.sin(t * 44) > 0;
+  c.save();
+  c.fillStyle = HE_INK; c.fillRect(x0 - 3, y - 3, w + 6, ch + 6);
+  for (let i = 0; i < 6; i++) {
+    const cx = x0 + i * (cw + gap), a = clamp(v[i], 0, 1), hot = i >= 4, last = i === 5;
+    c.fillStyle = '#39405f'; c.fillRect(cx, y, cw, ch); // 빈 칸
+    if (a <= 0) continue;
+    const pp = pop[i] > 0 ? 1 + pop[i] * 1.6 : 1, h2 = ch * pp, y2 = y + ch - h2;
+    const [dk, mid, lt] = flash ? ['#cfd6ee', '#ffffff', '#ffffff'] : last ? ['#b8323d', '#ff6a72', '#ffd1d4'] : hot ? ['#b78a26', '#ffd34d', '#fff1b0'] : ['#2f8a58', '#7dffa8', '#f4fff8'];
+    c.globalAlpha = a; c.fillStyle = dk; c.fillRect(cx, y2, cw, h2); c.fillStyle = mid; c.fillRect(cx, y2, cw - 2, h2 - 2); c.fillStyle = lt; c.fillRect(cx, y2, cw - 2, 2); c.globalAlpha = 1;
+  }
+  c.restore();
+  heLabel(c, full ? '연타 한계!' : '연타 ' + n + '/6', x, y - 6, full ? '#ff9aa0' : '#c8ffd9', 12);
+}
+// 귀환 쌍날 예고: 날아가는 길(바닥 위 낮은 줄)과 돌아서는 지점. 방향이 굳으면(locked) 붉게 바뀐다
+function drawHeReturnTele(c, x0, turn, gy, d, tl, t) {
+  const col = tl.locked ? '255,90,100' : '255,224,138', y = gy - 25, len = Math.abs(turn - x0), k = tl.k;
+  c.save();
+  c.fillStyle = `rgba(${col},.12)`; c.fillRect(Math.min(x0, turn), y - 13, len, 26);
+  c.fillStyle = `rgba(${col},.3)`; c.fillRect(d > 0 ? x0 : x0 - len * k, y - 13, len * k, 26);
+  c.strokeStyle = `rgba(${col},.95)`; c.lineWidth = 3; c.setLineDash([14, 10]); c.beginPath(); c.moveTo(x0, y); c.lineTo(turn, y); c.stroke(); c.setLineDash([]);
+  c.fillStyle = `rgba(${col},.95)`; c.lineWidth = 2;
+  for (let i = 1; i <= 3; i++) heChevron(c, x0 + d * len * (i / 3.6 + (t * 1.6 % .1)), y, d, 10);
+  c.strokeStyle = HE_INK; c.lineWidth = 5; c.beginPath(); c.moveTo(turn - 10, y - 12); c.lineTo(turn + 10, y + 12); c.moveTo(turn + 10, y - 12); c.lineTo(turn - 10, y + 12); c.stroke();
+  c.strokeStyle = `rgba(${col},1)`; c.lineWidth = 2.5; c.stroke(); // 돌아서는 지점 ×
+  c.beginPath(); c.moveTo(turn - d * 22, y - 22); c.quadraticCurveTo(turn - d * 52, y - 22, turn - d * 52, y - 4); c.stroke(); // 돌아오는 화살표
+  c.fillStyle = `rgba(${col},1)`; c.beginPath(); c.moveTo(turn - d * 52, y + 6); c.lineTo(turn - d * 59, y - 6); c.lineTo(turn - d * 45, y - 6); c.closePath(); c.fill();
+  c.restore();
+  const flash = tl.locked && Math.sin(t * 40) > 0;
+  const px = tl.px == null ? x0 + d * Math.min(len * .5, 260) : clamp(tl.px, Math.min(x0, turn) + 60, Math.max(x0, turn) - 60); // 플레이어 머리 위에 '점프!'
+  heLabel(c, '점프!', px, gy - 104 - (Math.sin(t * 10) > 0 ? 2 : 0), tl.locked ? (flash ? '#ffffff' : '#ff9aa0') : '#ffe08a', 22);
+  heLabel(c, '갔다가 돌아온다 — 한 번 더 점프', x0 + d * Math.min(len * .5, 300), gy - 54, '#ffe08a', 14);
+}
+// 귀환 쌍날: 엇갈린 두 칼날이 돈다 (짙은 남색 외곽선 + 3톤)
+function drawHeReturnBlade(c, cx, cy, d, t, back) {
+  c.save(); c.translate(cx, cy); c.rotate(t * 22 * d);
+  for (const ang of [0, Math.PI / 2]) {
+    c.save(); c.rotate(ang);
+    c.fillStyle = back ? '#2a8a8a' : '#2f8a58'; c.beginPath(); c.moveTo(-26, 0); c.quadraticCurveTo(0, -11, 26, 0); c.quadraticCurveTo(0, 6, -26, 0); c.closePath(); c.fill();
+    c.fillStyle = back ? '#7de8ff' : '#7dffa8'; c.beginPath(); c.moveTo(-24, -1); c.quadraticCurveTo(0, -9, 24, -1); c.quadraticCurveTo(0, -3, -24, -1); c.closePath(); c.fill();
+    c.fillStyle = '#f4fff8'; c.fillRect(-14, -4.6, 22, 2);
+    c.strokeStyle = HE_INK; c.lineWidth = 2; c.beginPath(); c.moveTo(-26, 0); c.quadraticCurveTo(0, -11, 26, 0); c.quadraticCurveTo(0, 6, -26, 0); c.closePath(); c.stroke();
+    c.restore();
+  }
+  c.fillStyle = '#e9c46a'; c.strokeStyle = HE_INK; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 5, 0, 6.3); c.fill(); c.stroke();
+  c.restore();
 }

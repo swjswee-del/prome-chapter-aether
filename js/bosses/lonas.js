@@ -737,7 +737,7 @@
       const cy = y + th - (i + 1) * ch + 2, h = ch - 4, lit = i < v;
       c.fillStyle = '#2c140a'; rrect(c, x + 4, cy, tw - 8, h, 3); c.fill();
       if (!lit) continue;
-      const dying = !b.rageOn && i === v - 1 && b.rageT > RG.decay - 3 && Math.sin(t * 16) > 0;  // 곧 줄어들 칸은 깜빡임
+      const dying = !b.rageOn && !b.phase2 && i === v - 1 && b.rageT > RG.decay - 3 && Math.sin(t * 16) > 0;  // 1페이즈: 곧 줄어들 칸은 깜빡임
       if (dying) continue;
       const g = c.createLinearGradient(0, cy, 0, cy + h); g.addColorStop(0, mix('#ffc36b', '#fff2a8', warm)); g.addColorStop(1, mix('#ec7a1f', '#ff4f12', warm));
       c.fillStyle = g; rrect(c, x + 4, cy, tw - 8, h, 3); c.fill();
@@ -1162,9 +1162,9 @@
       if (this.active && !this.down) this.horizonCD = Math.max(0, this.horizonCD - dt);
       if (this.tele) this.tele.t += dt;
       this.rageFlash = Math.max(0, this.rageFlash - dt);
+      if (!this.phase2 && !this.rageBusy() && this.rage > 0) { this.rageT += dt; if (this.rageT >= RG.decay) { this.rageT -= RG.decay; this.rage--; } } // 1페이즈만: 15초 무피격마다 1칸 감소 (2페이즈는 줄지 않음)
       if (p && p.onGround) this.pFeet = p.feet;
-      if (!this.rageBusy() && this.rage > 0) { this.rageT += dt; if (this.rageT >= RG.decay) { this.rageT -= RG.decay; this.rage--; } } // 15초 무피격마다 1칸 감소
-      if ((this.state === 'sunMerge' || this.state === 'remount') && p) p.invT = Math.max(p.invT, .15); // 태양 연출 중 프로메 보호
+            if ((this.state === 'sunMerge' || this.state === 'remount') && p) p.invT = Math.max(p.invT, .15); // 태양 연출 중 프로메 보호
       if (this.sun) { this.sun.t += dt; if (this.sun.t >= MN.sun) this.sun = null; }
       const ft = this.rageOn ? ({ rgOut: .7, rgTele: .7 + .3 * clamp(this.st / RG.tele, 0, 1), rgDash: 1, rgGap: .65, rgStun: .15, rgDiveOut: .7, rgDiveTele: .7 + .3 * clamp(this.st / RG.diveTele, 0, 1), rgDive: 1, rgDiveLand: .65 })[this.state] ?? .5 : .18 * this.rage / this.rageMax();
       this.flame = lerp(this.flame, ft, 1 - Math.pow(.02, dt));

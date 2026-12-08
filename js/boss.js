@@ -166,7 +166,37 @@ class HeTwinWave extends Entity {
     const a = this.boss.arena;
     if (this.dir > 0 ? this.cx > a.x1 + 60 : this.cx < a.x0 - 60) this.dead = true;
   }
-  draw(c) { drawHeSnakeWave(c, this.x, this.y, this.w, this.h, this.dir, this.t, this.green); }
+  draw(c) {
+    const u = clamp(Math.abs(this.x - this.x0) / HE_TWIN.cross, 0, 1), s = u * u * (3 - 2 * u), hi = HE_TWIN_Y.hi, lo = HE_TWIN_Y.lo;
+    drawHeTwinWave(c, this.x, this.y, this.w, this.h, this.dir, this.t, this.green, this.gy - (this.green ? lerp(hi, lo, s) : lerp(lo, hi, s)));
+  }
+}
+
+// 귀환 쌍날 (연타 회피 뒤의 반격): 바닥 위 낮은 줄로 날아갔다가 돌아서 되돌아온다 → 갈 때 한 번, 올 때 한 번 점프 (대시 무적으로도 통과).
+// tele = 예고(앞부분은 겨누는 방향을 따라가다 lock 초 전에 굳는다) · over = 플레이어를 지나쳐 돌아서는 거리 · 판정 = 그려진 상자(바닥에서 12~38px)
+const HE_RET = { tele: .85, lock: .32, speed: 520, over: 170, pause: .22, w: 34, h: 26, y: 38, dmg: 1, rec: .9 };
+class HeReturnBlade extends Entity {
+  constructor(boss, cx, dir, gy, turnX) {
+    super(cx - HE_RET.w / 2, gy - HE_RET.y, HE_RET.w, HE_RET.h);
+    this.boss = boss; this.dir = dir; this.turnX = turnX; this.phase = 'out'; this.pt = 0; this.hit = false; this.z = 6;
+  }
+  update(dt) {
+    super.update(dt);
+    if (this.phase === 'out') {
+      this.x += this.dir * HE_RET.speed * dt;
+      if (this.dir > 0 ? this.cx >= this.turnX : this.cx <= this.turnX) { this.x = this.turnX - this.w / 2; this.phase = 'hold'; this.pt = 0; sfx('beep'); }
+    } else if (this.phase === 'hold') {
+      this.pt += dt;
+      if (this.pt >= HE_RET.pause) { this.phase = 'back'; this.hit = false; }
+    } else {
+      this.x -= this.dir * HE_RET.speed * dt;
+      const bx = this.boss.cx;
+      if (this.dir > 0 ? this.cx <= bx : this.cx >= bx) { this.dead = true; Particles.burst(bx, this.cy, 8, { color: '#7dffa8', glow: true, max: 200 }); sfx('beep'); }
+    }
+    const p = World.player;
+    if (p && !this.hit && !this.dead && overlap(this, p) && p.damage(HE_RET.dmg, this)) { this.hit = true; Particles.burst(p.cx, p.cy, 10, { color: '#7dffa8', glow: true, max: 220 }); }
+  }
+  draw(c) { drawHeReturnBlade(c, this.cx, this.cy, this.dir, this.t, this.phase === 'back'); }
 }
 
 // 대시 잔상: 색조를 입힌 그림을 자세별로 한 번만 만들어 두고 붙여 쓴다 (매 프레임 필터를 걸면 대시 중 수백 ms)
@@ -205,8 +235,13 @@ class Helte extends Enemy {
     this.skyCD = 12; this.skySaid = false; this.sky = null; this.skyDir = 1; // 하늘 베기: 쿨다운은 update(dt) 의 dt 로만 줄어든다
     this.rush = false; this.waves = []; this.ready = false;
     this.race = null; this.raceCD = 10; this.hasteN = 0; this.hasteT = 0; this.raceSaid = false; this.twinSaid = false; this.twinGreen = true;
+    this.twinPath = null; // 두 뱀의 교차: 파동이 날아가는 동안 보이는 안내 점선
+    // 연타 회피 게이지(보이기용): gv = 칸 채움 · gp = 막 찬 칸의 튀는 시간 · gGhost = 사라진 자리에 남는 가득 찬 게이지. 발동 조건은 hitsOutside 그대로
+    this.gv = [0, 0, 0, 0, 0, 0]; this.gp = [0, 0, 0, 0, 0, 0]; this.gGhost = null; this.evAnchor = null;
+    this.turnX = 0; this.blades = []; // 반격: 귀환 쌍날
   }
-  bubblePos() { return { x: this.cx, y: this.y - 30 }; }
+  gaugeY() { return this.y - 26 - (this.hasteN && !this.down ? 16 : 0); }
+  bubblePos() { return { x: this.cx, y: this.gv.some(v => v > 0) ? this.gaugeY() - 22 : this.y - 30 }; }
   get arena() { const a = World.lv.arena; return a ? a : { x0: 60, x1: World.lv.w - 60 }; }
   get sp() { return (this.phase2 ? 1.2 : 1) * (this.enrage ? 1.35 : 1) * (1 + .1 * this.hasteN); }
   // 예고 시간: 빨라질수록 짧아지되 floor 아래로는 안 내려간다 (격앙은 더 낮은 floor)
@@ -263,7 +298,7 @@ class Helte extends Enemy {
     this.gapDur = (this.phase2 ? rand(.35, .6) : rand(.5, .9)) * (this.enrage ? .55 : 1) * (this.hasteN ? .75 : 1);
     this.strafe = Math.random() < .5 ? -1 : 1;
   }
-  recover(d) { this.setState('recover'); this.recDur = d * (this.enrage ? .7 : 1); this.glow = false; this.swing = undefined; this.dashing = false; this.running = false; this.ready = false; this.tele = null; this.alpha = 1; }
+  recover(d) { this.setState('recover'); this.recDur = d * (this.enrage ? .7 : 1); this.glow = false; this.swing = undefined; this.dashing = false; this.running = false; this.ready = false; this.tele = null; this.alpha = 1; this.twinPath = null; }
 
   // 앞쪽 공격 판정
   frontBox(w = 90, h = 60) { return { x: this.face > 0 ? this.cx : this.cx - w, y: this.feet - 70, w, h }; }
@@ -310,8 +345,14 @@ class Helte extends Enemy {
     }
     if (this.state !== 'recover') {
       this.hitsOutside++;
-      if (this.hitsOutside >= 6 && (this.state === 'gap' || this.state === 'approach')) { this.hitsOutside = 0; this.setState('evade'); }
+      if (this.hitsOutside >= 6 && (this.state === 'gap' || this.state === 'approach')) this.startEvade();
     } else this.hitsOutside = 0;
+  }
+  // 연타 회피: 경직 밖에서 6번 맞으면 (게이지 6칸) 말풍선과 함께 사라져 맵 반대편으로 이동하고 곧바로 반격한다
+  startEvade() {
+    this.hitsOutside = 0; this.running = false; this.setState('evade');
+    this.evAnchor = { x: this.cx, y: this.gaugeY() - 22, bubblePos() { return { x: this.x, y: this.y }; } }; // 사라진 자리에 말풍선이 남는다
+    UI.bubble(this.evAnchor, '거리를 벌려야겠군!', 1.6);
   }
   returnDash() {
     const p = World.player; this.stealT = 0; if (p) p.dashCD = 0;
@@ -324,7 +365,8 @@ class Helte extends Enemy {
     // 보스 도전 기믹 정리 (분신 · 파동 · 훔친 대시)
     this.figs = []; this.tele = null; this.sky = null; this.waves = []; this.race = null; this.hasteN = 0; this.hasteT = 0; this.rush = false;
     if (this.stealT > 0) { const p = World.player; if (p) p.dashCD = 0; this.stealT = 0; }
-    for (const e of World.ents) if (e instanceof HeSleepWave || e instanceof HeSkyWave || e instanceof HeTwinWave) e.dead = true;
+    this.twinPath = null; this.blades = []; this.gv.fill(0); this.gp.fill(0); this.gGhost = null;
+    for (const e of World.ents) if (e instanceof HeSleepWave || e instanceof HeSkyWave || e instanceof HeTwinWave || e instanceof HeReturnBlade) e.dead = true;
     this.flashT = .4; UI.flash('#ffffff', .6);
     World.shake(10, .4); World.hitstop = .3; sfx('boom');
     Particles.burst(this.cx, this.cy, 30, { color: '#7dffa8', glow: true, max: 360 });
@@ -360,6 +402,16 @@ class Helte extends Enemy {
       this.slowCD = Math.max(0, this.slowCD - dt); this.stealCD = Math.max(0, this.stealCD - dt);
       if (this.stealT > 0 && p) { this.stealT -= dt; p.dashCD = Math.max(p.dashCD, this.stealT); if (this.stealT <= 0) { this.stealT = 0; p.dashCD = 0; } }
     }
+    // 연타 회피 게이지: 맞을 때마다 한 칸 차오르고, 경직(recover)에 들어가면 뒤에서부터 비워진다
+    const want = this.down || !this.active ? 0 : this.state === 'evade' ? 6 : this.state === 'recover' ? 0 : Math.min(6, this.hitsOutside);
+    for (let i = 0; i < 6; i++) {
+      const was = this.gv[i];
+      if (i < want) this.gv[i] = Math.min(1, was + dt * (this.state === 'evade' ? 40 : 14));
+      else if (this.gv.slice(i + 1).every(v => v <= 0)) this.gv[i] = Math.max(0, was - dt * 12);
+      if (was < 1 && this.gv[i] >= 1) this.gp[i] = .2;
+      this.gp[i] = Math.max(0, this.gp[i] - dt);
+    }
+    if (this.gGhost) { this.gGhost.t -= dt; if (this.gGhost.t <= 0) this.gGhost = null; }
     // 잔상 갱신
     for (const f of this.after) f.a -= dt * 1.6;
     this.after = this.after.filter(f => f.a > 0);
@@ -381,12 +433,32 @@ class Helte extends Enemy {
         if (this.st >= this.gapDur) { this.running = false; this.startAttack(this.pickAttack()); }
         break;
       }
-      case 'evade': // 연타당하면 블링크로 거리 벌리기
+      case 'evade': // 연타당하면 사라져서 블링크로 거리를 벌리고, 곧바로 귀환 쌍날로 반격한다
         this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
         if (this.st >= .18) {
           const side = p && p.cx < (a.x0 + a.x1) / 2 ? 1 : -1;
-          this.teleport(side > 0 ? a.x1 - 120 : a.x0 + 120, this.groundY); this.alpha = 1; this.toGap();
+          this.gGhost = { x: this.cx, y: this.gaugeY(), t: .8 };
+          this.teleport(side > 0 ? a.x1 - 120 : a.x0 + 120, this.groundY); this.alpha = 1;
+          this.gv.fill(0); this.gp.fill(0); this.facePlayer(); this.setState('retTele'); sfx('warn');
         }
+        break;
+      // --- 반격) 귀환 쌍날: 칼을 뒤로 빼 바닥에 길이 뜨면(예고) 낮게 던진다. 갈 때 · 돌아올 때 점프 (대시로도 통과) ---
+      case 'retTele': {
+        const q = World.aim(), dur = this.wait(HE_RET.tele, .6, .5), locked = this.st >= dur - HE_RET.lock;
+        this.vx = 0; this.glow = true; this.ready = true; this.swing = undefined;
+        if (!locked) { this.facePlayer(); this.turnX = (q ? q.cx : this.cx + this.face * 400) + this.face * HE_RET.over; }
+        else if (!this.hitDone) { this.hitDone = true; sfx('beep'); }
+        this.tele = { type: 'ret', k: clamp(this.st / dur, 0, 1), locked, x0: this.cx + this.face * 34, turn: this.turnX, px: q ? q.cx : null };
+        if (this.st >= dur) {
+          this.tele = null; this.ready = false; this.glow = false;
+          this.blades = [World.add(new HeReturnBlade(this, this.cx + this.face * 34, this.face, this.groundY, this.turnX))];
+          this.setState('retThrow'); sfx('slash3');
+        }
+        break;
+      }
+      case 'retThrow':
+        this.vx = 0; this.swing = this.st < .4 ? clamp(this.st / .12, 0, 1) : undefined;
+        if (this.blades.every(b => b.dead) || this.st > 9) { for (const b of this.blades) b.dead = true; this.blades = []; this.swing = undefined; this.recover(HE_RET.rec); }
         break;
       // --- a) 쌍검 연격: 거리를 두고 칼을 뒤로 빼는 예고 → 바닥 예고선 방향 고정 → 돌진 베기 2번 ---
       case 'approach': {
@@ -640,7 +712,7 @@ class Helte extends Enemy {
         if (this.st >= this.wait(HE_TWIN.tele, .8, .65)) { // 첫 파동은 빠르게, 둘째는 약 0.75초 뒤에 닿게
           const q = World.aim(), x = this.cx + this.face * 34, d = Math.max(250, Math.abs((q ? q.cx : x) - x));
           const slow = clamp(d / (d / HE_TWIN.fast + HE_TWIN.gap), 180, 330);
-          this.tele = null; this.setState('twinFire'); sfx('quake');
+          this.tele = null; this.twinPath = { x0: x, dir: this.face, greenFirst: this.twinGreen }; this.setState('twinFire'); sfx('quake');
           this.waves = [this.twinGreen, !this.twinGreen].map((green, i) => World.add(new HeTwinWave(this, x, this.face, this.groundY, green, i ? slow : HE_TWIN.fast)));
         }
         break;
@@ -751,6 +823,8 @@ class Helte extends Enemy {
     if (tl && tl.type === 'slash') drawHeSlashTele(c, this.cx, gy, this.face, tl, t, this.arena);
     if (tl && tl.type === 'waves') drawHeWaveTele(c, this.cx + this.face * 40, this.face > 0 ? this.arena.x1 : this.arena.x0, gy, this.face, tl, t);
     if (tl && tl.type === 'twin') drawHeTwinTele(c, this.cx + this.face * 34, gy, this.face, this.twinGreen, clamp(this.st / HE_TWIN.tele, 0, 1), t, this.arena);
+    if (this.twinPath && this.state === 'twinFire') drawHeTwinTele(c, this.twinPath.x0, gy, this.twinPath.dir, this.twinPath.greenFirst, 1, t, this.arena);
+    if (tl && tl.type === 'ret') drawHeReturnTele(c, tl.x0, tl.turn, gy, this.face, tl, t);
     if (tl && tl.type === 'line') {
       const k = .5 + Math.sin(this.t * 30) * .3;
       c.save(); c.strokeStyle = `rgba(125,255,168,${k})`; c.lineWidth = 4; c.shadowColor = '#7dffa8'; c.shadowBlur = 14;
@@ -859,6 +933,9 @@ class Helte extends Enemy {
         }
       }
     }
+    // 연타 회피 게이지 (머리 위 6칸) + 사라진 자리에 남는 가득 찬 게이지
+    if (!this.down && (this.alpha > .3 || this.state === 'evade') && this.gv.some(v => v > 0)) drawHeEvadeGauge(c, this.cx, this.gaugeY(), this.gv, this.gp, this.gv.filter(v => v >= 1).length, this.state === 'evade', t);
+    if (this.gGhost) { c.save(); c.globalAlpha = clamp(this.gGhost.t / .5, 0, 1); drawHeEvadeGauge(c, this.gGhost.x, this.gGhost.y, [1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0], 6, true, t); c.restore(); }
   }
 }
 
