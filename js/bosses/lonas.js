@@ -791,7 +791,7 @@
       this.grounded = false; this.state = 'idle'; this.st = 0;
       this.history = []; this.atkCount = 0; this.fireLeft = 0;
       this.drawK = 0; this.cast = 0; this.chAlpha = 1; this.chGlow = 0; this.tele = null;
-      this.glideTarget = x; this.gapDur = .9; this.lowHpSaid = false; this.wobble = 0;
+      this.glideTarget = x; this.gapDur = .9; this.lowHpSaid = false;
       this.nightTarget = 0; this.backCD = 0; this.deerCD = 0; this.recDur = .6;
       this.oracle = null; this.lyreN = 0; this.lyreDir = 1; this.lanes = [];
       this.blocks = []; this.pend = []; this.blockT = 1.5; this.blockWave = 0;
@@ -1132,7 +1132,6 @@
 
     onHurt(dmg, src, o) {
       if (!this.phase2 && this.active && this.hp <= this.maxHp / 2 && this.hp > 0) this.startTransform();
-      else if (!this.grounded && o && o.shot && this.state === 'gap') this.wobble = .4; // 저격에 맞으면 마차가 휘청
       if (!this.lowHpSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowHpSaid = true; UI.bubble(this, '...교정이, 되지 않아.', 2.6); }
     }
     startTransform() {
@@ -1160,7 +1159,6 @@
       this.invul = !this.active || this.down || this.state === 'transform' || this.state === 'sunMerge' || this.state === 'remount';
       World.lonasNight = lerp(World.lonasNight || 0, this.nightTarget, 1 - Math.pow(.3, dt));
       this.backCD = Math.max(0, this.backCD - dt); this.deerCD = Math.max(0, this.deerCD - dt);
-      this.wobble = Math.max(0, this.wobble - dt);
       if (this.active && !this.down) this.horizonCD = Math.max(0, this.horizonCD - dt);
       if (this.tele) this.tele.t += dt;
       this.rageFlash = Math.max(0, this.rageFlash - dt);
@@ -1179,7 +1177,7 @@
 
     // ----- 페이즈 1: 하늘 -----
     updateAir(dt, p, a) {
-      const bob = Math.sin(this.t * 2.2) * 8 + (this.wobble > 0 ? Math.sin(this.wobble * 40) * 6 + 20 * this.wobble : 0);
+      const bob = Math.sin(this.t * 2.2) * 8;
       const ease = k => 1 - Math.pow(k, dt);
       const glideTo = (spd) => {
         const d = this.glideTarget - this.px;
