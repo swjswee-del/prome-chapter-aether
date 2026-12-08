@@ -3,6 +3,7 @@
 // 페이즈 1 (태양): 태양 마차를 타고 하늘에서 활 공격 — 기본 화살 / 빛의 화살 / 태양 장판 / 급강하
 // 페이즈 2 (달빛): 마차에서 내려 지상전 — 달빛 화살(원뿔 5발) / 백스텝 / 달빛 사슴 돌진 / 달 사냥꾼의 표적
 // 큰 기믹: 1페이즈 태양 섬광(세로 안전 기둥) · 리라 화음 되받기(리라 두 번에 한 번)
+// 2페이즈 난이도: 연계 공격(패턴 사이 공백 없이 이어 붙임, 예고 ≥0.5초) · 초승달 수 = 화살 줄 수 · 교차 사격(아르테미스 정면 + 초승달 위에서) · 월식 장판(어두운 구간: 느림 · 낮은 점프 · 활공 불가) · 체력 25% 이하 격앙(속도 1.3배 · 공백 절반)
 // 분노 게이지: 피격마다 1칸(1페이즈 5칸 → 마차 3연속 돌진(대각선 급강하 2 + 가로 1) / 2페이즈 3칸 → 초승달 1개, 3개가 모여 원을 이룬 뒤 태양이 되어 1페이즈 75%로 회귀)
 (function () {
   // ---------- 색 유틸 ----------
@@ -20,6 +21,20 @@
   // 초승달: 2페이즈 게이지가 3/3 이 될 때마다 1개. lap 초마다 한 바퀴 돌고, 돌 때마다 프로메를 향해 화살 1발(발사 tele 초 전부터 빛 전조)
   // lap: 초승달이 시계방향으로 한 바퀴 도는 시간(일정한 각속도, lapStep 은 뒤 초승달의 속도 차 비율 · 0 = 모두 같음) / spacing: 화살 사이 최소 간격(두 초승달이 같은 순간 쏘면 뒤쪽이 이만큼 기다린다) / gather: 3개가 상단 중앙으로 모이는 시간 / ring: 120° 간격 원(반지름 ringR)을 이뤄 시계방향으로 spin 라디안 돌며 빛이 모이는 시간
   const MN = { max: 3, lap: 15, lapStep: 0, spacing: 1.2, tele: .55, arrow: 520, rise: 2.8, gather: 1.2, ring: .9, ringR: 45, spin: 1.3, sun: 1.4, remount: 1.2 }; MN.merge = MN.gather + MN.ring;
+  // ---------- 2페이즈 난이도 상수 ----------
+  // CH 연계: 패턴이 끝나면 p 확률로 공백(p2rec · gap2) 없이 gap 초만에 다음 패턴으로(최대 2개까지, 숨 돌릴 틈은 그 다음) · wait = 내 위험이 사라지길 기다리는 한계 · passed = 사슴이 프로메를 이만큼 지나치면 해소 · ec = 월식 시전 동작 길이(이후 예고가 남은 채 다음 패턴 준비) · next = 이어 붙을 수 있는 다음 패턴
+  const CH = { p: .85, gap: .15, wait: 4, passed: 90, ec: .6, next: { cone: ['deer', 'cross'], deer: ['cone', 'cross'], mark: ['deer', 'cone'], cross: ['deer', 'cone'] } };
+  // CN 원뿔 화살: tele = 활을 당기며 부채꼴 예고가 뜨는 시간 / speed · life = 탄속 · 수명(사거리 = speed * life) / spread = 5발 각도 / half = 예고 부채꼴 반각
+  const CN = { tele: .55, speed: 620, life: .5, spread: [-.36, -.18, 0, .18, .36], half: .42, hit: 354 };
+  // ML 초승달 화살 줄: 달 개수만큼 줄(부채꼴) · 줄 사이 최소 간격(프로메 위치에서 px) · 너무 가까운 달은 이 거리로 간주해 각도를 계산
+  const ML = { spacing: 92, minDist: 280 };
+  // XF 교차 사격: 아르테미스는 정면 원뿔, 초승달(아르테미스 머리 위 mH)은 원뿔을 피해 도망칠 자리(eFar/eBack)를 위에서 쏜다. 안전지대(pFar/pBack) = 원뿔 · 줄 모두 밖
+  // eFar/eBack/pFar/pBack = 아르테미스 x 에서 프로메 쪽(f)으로의 거리 / laneHw = 줄이 맞히는 폭의 절반 / react = 예고를 읽는 시간 / walk = 안전지대로 걸어가는 속도
+  const XF = { tele: 1.4, floor: 1.2, eFar: 380, eBack: -6, pFar: 452, pBack: -100, laneHw: 44, mH: 430, speed: 760, life: 1.5, react: .4, walk: 300 };
+  // EC 월식 장판: 예고 tele(≥1초) 뒤 on 초 동안 어두운 구간에서 느려지고(stickyT) 점프는 vyCap 으로 낮아지고 활공이 막힌다. 피해 없음. 밝은 구간(안전)은 항상 minLit 이상
+  const EC = { tele: 1.4, teleMin: 1.0, on: 4.5, fade: .4, w1: 200, w2: 300, minLit: 280, vyCap: 300, sticky: .1, cd0: [7, 11], cd: [20, 27], nearMark: 3 };
+  // EN 격앙: 2페이즈에서 체력이 hp 비율 이하가 되면 속도 k 배 · 패턴 사이 공백 gap 배 · 예고는 floor 초 아래로 줄이지 않는다
+  const EN = { hp: .25, k: 1.3, gap: .5, floor: .45 };
   // ---------- 급강하 기하: 마차 원점 O 가 (sx,sy) → 착탄 원점으로 직선 이동. 판정 상자(마차 몸체+백조)의 앞-아래 모서리(tip)가 지면 base 에 닿는 순간이 착탄, tip 이 tx 에 떨어진다 ----------
   const dvOff = (a, d) => { const fx = RG.boxX0 + RG.boxW, fy = RG.boxTop + RG.boxH; return { x: d * (fx * Math.cos(a) - fy * Math.sin(a)), y: fx * Math.sin(a) + fy * Math.cos(a) }; };
   const dvLoc = (o, a, d, lx, ly) => ({ x: o.x + d * (lx * Math.cos(a) - ly * Math.sin(a)), y: o.y + lx * Math.sin(a) + ly * Math.cos(a) }); // 마차 로컬 좌표 → 월드 (진행 방향 d, 기울기 a)
@@ -324,17 +339,17 @@
   // ---------- 달빛 사슴 (페이즈 2 소환) ----------
   const DEER_SPEED = 1200;
   class MoonDeer extends Entity {
-    constructor(dir, groundY, a) {
+    constructor(dir, groundY, a, k = 1) {
       const sx = dir > 0 ? a.x0 - 20 : a.x1 - 76;
       super(sx, groundY - 74, 96, 74);
-      this.dir = dir; this.gy = groundY; this.ar = a; this.phase = 'tele'; this.hitDone = false; this.z = 2;
+      this.dir = dir; this.gy = groundY; this.ar = a; this.phase = 'tele'; this.hitDone = false; this.z = 2; this.k = k; this.tele = Math.max(EN.floor, .85 / k);
       Audio2.tone(700, .8, 'sine', .06, 1400);
     }
     update(dt) {
       super.update(dt);
-      if (this.phase === 'tele' && this.t >= .85) { this.phase = 'run'; Audio2.noise(.5, .2, 900, 'bandpass'); World.shake(3, .2); }
+      if (this.phase === 'tele' && this.t >= this.tele) { this.phase = 'run'; Audio2.noise(.5, .2, 900, 'bandpass'); World.shake(3, .2); }
       if (this.phase === 'run') {
-        this.x += this.dir * DEER_SPEED * dt;
+        this.x += this.dir * DEER_SPEED * this.k * dt;
         const p = World.player;
         if (!this.hitDone && p && overlap({ x: this.x + 8, y: this.y + 10, w: this.w - 16, h: this.h - 10 }, p)) { if (p.damage(2, this)) this.hitDone = true; }
         if (Math.random() < .8) Particles.add({ x: this.cx - this.dir * 40, y: this.y + rand(10, 70), vx: -this.dir * 60, life: .4, size: 3, color: '#cfe2ff', glow: true });
@@ -343,7 +358,7 @@
     }
     draw(c) {
       const run = this.phase === 'run';
-      const a = run ? .9 : Math.min(.75, this.t / .85 * .75);
+      const a = run ? .9 : Math.min(.75, this.t / this.tele * .75);
       if (!run) {
         c.save(); c.setLineDash([12, 8]);
         for (const [w, col] of [[5, 'rgba(8,16,70,.7)'], [2.2, `rgba(225,238,255,${.55 + .4 * Math.abs(Math.sin(this.t * 12))})`]]) {
@@ -522,11 +537,12 @@
   class MoonMark extends Entity {
     constructor(boss, x, gy) { super(x - MK.r, -240, MK.r * 2, gy + 240); this.boss = boss; this.gx = x; this.gy = gy; this.i = 0; this.phase = 'follow'; this.pt = 0; this.z = 6; this.hit = false; this.selfHit = false; }
     update(dt) {
-      super.update(dt); this.pt += dt;
-      const p = World.player, a = this.boss.arena;
+      super.update(dt);
+      const p = World.player, a = this.boss.arena, k = this.boss.enrK ? this.boss.enrK() : 1;
+      this.pt += dt * (this.phase === 'lock' ? Math.min(k, MK.lock / EN.floor) : k);
       if (this.phase === 'follow') {
         const q = World.aim();
-        if (q) this.gx = clamp(this.gx + clamp(q.cx - this.gx, -MK.chase * dt, MK.chase * dt), a.x0 + 20, a.x1 - 20);
+        if (q) this.gx = clamp(this.gx + clamp(q.cx - this.gx, -MK.chase * k * dt, MK.chase * k * dt), a.x0 + 20, a.x1 - 20);
         this.x = this.gx - MK.r;
         if (this.pt >= MK.follow[this.i]) { this.phase = 'lock'; this.pt = 0; Audio2.tone(1200, .25, 'square', .05, 0); }
       } else if (this.phase === 'lock') {
@@ -571,6 +587,85 @@
       }
       c.restore();
     }
+  }
+
+  // ---------- 월식 장판 (2페이즈): 바닥 일부 구간이 어두워진다. 피해는 없고, 그 안에서는 느려지고 · 점프가 낮아지고 · 활공이 막힌다 ----------
+  // 예고(tele): 어두워질 구간을 점선으로 표시 + 밝은 구간(안전)을 초록 선으로 표시. 켜지면(on) 구간 안 프로메에게만 효과(Player.update 래퍼). 로나스 · 초승달 공격은 그대로 이어진다.
+  class EclipseVeil extends Entity {
+    constructor(bands, gy, arena, tele) {
+      super(arena.x0, gy - 340, arena.x1 - arena.x0, 340);
+      this.bands = bands; this.gy = gy; this.ar = arena; this.tele = tele; this.phase = 'tele'; this.z = 0; this.said = false;
+      this.lits = []; let x = arena.x0;
+      for (const b of bands.slice().sort((u, v) => u.x0 - v.x0)) { if (b.x0 - x > 1) this.lits.push({ x0: x, x1: b.x0 }); x = Math.max(x, b.x1); }
+      if (arena.x1 - x > 1) this.lits.push({ x0: x, x1: arena.x1 });
+    }
+    holds(x) { return this.phase === 'on' && this.bands.some(b => x > b.x0 && x < b.x1); }
+    update(dt) {
+      super.update(dt); const t = this.t, T = this.tele;
+      if (this.phase === 'tele' && t >= T) { this.phase = 'on'; Audio2.tone(150, 1, 'sine', .08, 70); World.shake(2, .2); }
+      else if (this.phase === 'on' && t >= T + EC.on) this.phase = 'fade';
+      else if (this.phase === 'fade' && t >= T + EC.on + EC.fade) this.dead = true;
+      if (this.phase === 'on' && Math.random() < dt * 14) { const b = this.bands[Math.floor(Math.random() * this.bands.length)]; Particles.add({ x: rand(b.x0, b.x1), y: this.gy - rand(0, 200), vy: rand(10, 40), life: 1, size: 3, color: '#a9c2ec', glow: true }); }
+    }
+    draw(c) {
+      const gy = this.gy, t = this.t, T = this.tele, tele = this.phase === 'tele', k = tele ? clamp(t / T, 0, 1) : 1, fade = this.phase === 'fade' ? 1 - clamp((t - T - EC.on) / EC.fade, 0, 1) : 1, pulse = .5 + .5 * Math.abs(Math.sin(t * 8));
+      c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+      for (const b of this.bands) {
+        const w = b.x1 - b.x0, a = tele ? .08 + .14 * k : .8 * fade;
+        const g = c.createLinearGradient(0, gy - 320, 0, gy); g.addColorStop(0, 'rgba(2,3,16,0)'); g.addColorStop(.35, `rgba(2,3,16,${a * .85})`); g.addColorStop(1, `rgba(2,3,16,${a})`);
+        c.fillStyle = g; c.fillRect(b.x0, gy - 320, w, 320);
+        c.fillStyle = `rgba(2,3,16,${tele ? .15 + .3 * k : .8 * fade})`; c.fillRect(b.x0, gy - 4, w, 150);
+        if (!tele) { c.fillStyle = `rgba(169,194,236,${.5 * fade})`; for (let x = b.x0 + 40; x < b.x1 - 20; x += 90) { c.save(); c.translate(x, gy + 22); c.scale(.45, .45); crescentPath(c, 12); c.fill(); c.restore(); } }
+        c.setLineDash(tele ? [14, 10] : []);
+        for (const [lw, col] of [[tele ? 5 : 6, 'rgba(8,12,50,.9)'], [tele ? 2.2 : 2.6, tele ? `rgba(190,210,255,${.6 + .35 * pulse})` : `rgba(169,194,236,${fade})`]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(b.x0, gy - 320); c.lineTo(b.x0, gy + 4); c.moveTo(b.x1, gy - 320); c.lineTo(b.x1, gy + 4); c.moveTo(b.x0, gy + 2); c.lineTo(b.x1, gy + 2); c.stroke(); }
+        c.setLineDash([]);
+        c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(8,12,50,.9)'; c.fillStyle = tele ? '#dfe9ff' : `rgba(223,233,255,${fade})`;
+        const lab = tele ? '월식 (곧 어두워짐)' : '월식: 느림 · 낮은 점프 · 활공 불가', ly = gy - 214 - (Math.sin(t * 6) > 0 && tele ? 2 : 0);
+        c.strokeText(lab, (b.x0 + b.x1) / 2, ly); c.fillText(lab, (b.x0 + b.x1) / 2, ly);
+      }
+      if (tele) {
+        const best = this.lits.reduce((u, v) => (!u || v.x1 - v.x0 > u.x1 - u.x0 ? v : u), null);
+        for (const l of this.lits) {
+          c.fillStyle = `rgba(90,235,140,${.2 + .12 * pulse})`; c.fillRect(l.x0, gy - 34, l.x1 - l.x0, 34);
+          c.fillStyle = 'rgba(190,255,210,.95)'; c.fillRect(l.x0, gy - 2, l.x1 - l.x0, 3);
+        }
+        if (best) { const lx = (best.x0 + best.x1) / 2; c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(10,25,20,.85)'; c.strokeText('밝은 곳으로!', lx, gy - 46); c.fillStyle = '#c8ffd9'; c.fillText('밝은 곳으로!', lx, gy - 46); }
+      }
+      c.restore();
+    }
+  }
+
+  // ---------- 원뿔 화살 예고: 활에서 부채꼴(사거리 = 탄속 * 수명). k = 진행(0~1) ----------
+  function drawConeTele(c, b, ang, k, t, col, label) {
+    const R = CN.speed * CN.life + 6, pulse = .5 + .5 * Math.sin(t * 14);
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(b.x, b.y); c.arc(b.x, b.y, R, ang - CN.half, ang + CN.half); c.closePath();
+    c.fillStyle = `rgba(${col},${.08 + .16 * k})`; c.fill();
+    c.setLineDash([12, 9]);
+    for (const [w, cl] of [[5, 'rgba(60,20,10,.8)'], [2.2, `rgba(${col},${.7 + .3 * pulse})`]]) { c.strokeStyle = cl; c.lineWidth = w; c.stroke(); }
+    c.setLineDash([]);
+    if (label) {
+      const lx = b.x + Math.cos(ang) * R * .62, ly = b.y + Math.sin(ang) * R * .62 - 64;
+      c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(40,12,6,.9)'; c.strokeText(label, lx, ly); c.fillStyle = '#ffd6c8'; c.fillText(label, lx, ly);
+    }
+    c.restore();
+  }
+  // 교차 사격 예고: 달 + 달빛 줄(달에서 바닥까지 점선 + 맞히는 폭 띠). 고정되면(마지막 lock 초) 실선
+  function drawXfLanes(c, xf, k, locked, t) {
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    const ma = clamp(k * 3, 0, 1), pulse = .5 + .5 * Math.sin(t * 14);
+    c.globalAlpha = ma; drawMoon(c, xf.mx, xf.my, 24, -.5 + t * .6, clamp((k - .6) / .4, 0, 1), t); c.globalAlpha = 1;
+    for (const L of xf.lanes) {
+      const dx = L.x - xf.mx, dy = xf.gy - 31 - xf.my, gx = L.x + dx / dy * 31;
+      c.beginPath(); c.moveTo(xf.mx, xf.my); c.lineTo(gx, xf.gy);
+      c.setLineDash(locked ? [] : [10, 8]);
+      for (const [w, cl] of [[locked ? 7 : 5, 'rgba(8,16,70,.85)'], [locked ? 3.2 : 2.2, `rgba(127,208,255,${locked ? 1 : .6 + .3 * pulse})`]]) { c.strokeStyle = cl; c.lineWidth = w; c.stroke(); }
+      c.setLineDash([]);
+      c.fillStyle = `rgba(110,190,255,${.16 + .16 * k})`; c.fillRect(L.x - XF.laneHw, xf.gy - 14, XF.laneHw * 2, 14);
+      for (const [w, cl] of [[5, 'rgba(8,16,70,.85)'], [2, '#7fd0ff']]) { c.strokeStyle = cl; c.lineWidth = w; c.strokeRect(L.x - XF.laneHw, xf.gy - 14, XF.laneHw * 2, 14); }
+      c.font = '900 17px sans-serif'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(8,16,70,.9)'; c.strokeText('위에서 달빛', L.x, xf.gy - 26); c.fillStyle = '#cfeaff'; c.fillText('위에서 달빛', L.x, xf.gy - 26);
+    }
+    c.restore();
   }
 
   // ---------- 신탁(Delphi) 문양: 다음 공격을 알려준다 ----------
@@ -799,6 +894,7 @@
       this.horizonCD = 12; this.horizonSaid = false; this.horizon = null; this.hzTx = x; // 큰 기믹(1페이즈 태양 섬광 / 2페이즈 표적) 쿨다운: update(dt) 의 dt 로만 줄어든다
       this.tfN = 0; this.rage = 0; this.rageT = 0; this.rageOn = false; this.rageFlash = 0; this.rg = null; this.stunT = 0; // 분노 게이지(칸) · 마지막 피격 후 경과 · 돌진 기믹 중 · 방금 찬 칸 반짝임
       this.moons = []; this.sun = null; this.sunPos = { x: x, y: 110 }; this.flame = 0; this.tilt = 0; this.moonCD = 0; this.pFeet = feetY; // 2페이즈 초승달 · 합쳐진 태양 연출 · 백조 불꽃 세기 · 프로메가 마지막으로 서 있던 발밑 높이
+      this.chainN = 0; this.nextNm = null; this.linkGap = 0; this.lastKind = ''; this.chained = false; this.p2log = []; this.xf = null; this.ecl = null; this.eclCD = rand(EC.cd0[0], EC.cd0[1]); this.enr = false; this.enrFx = 0; this.coneAng = 0; // 2페이즈: 연계(이어 붙인 수 · 다음 패턴 · 대기 시간) · 교차 사격 · 월식 · 격앙
       World.lonasNight = 0;
       this.syncBox();
     }
@@ -810,14 +906,15 @@
     pick(opts) {
       const h = this.history;
       const banned = h.length >= 2 && h[h.length - 1] === h[h.length - 2] ? h[h.length - 1] : null;
-      const pool = opts.filter(o => o[0] !== banned && o[1] > 0);
+      let pool = opts.filter(o => o[0] !== banned && o[1] > 0);
+      if (!pool.length) pool = opts.filter(o => o[1] > 0);
       let r = rand(0, pool.reduce((s, o) => s + o[1], 0)), pk = pool[0][0];
       for (const [nm, w] of pool) { if ((r -= w) <= 0) { pk = nm; break; } }
       h.push(pk); if (h.length > 4) h.shift();
       return pk;
     }
     toGap() {
-      if (this.grounded) { this.setState('gap2'); this.gapDur = rand(.5, .85); return; }
+      if (this.grounded) { this.setState('gap2'); this.gapDur = rand(.5, .85) * (this.enr ? EN.gap : 1); return; }
       this.setState('gap'); this.gapDur = rand(.7, 1.1);
     }
     bowPos() { return { x: this.px + this.face * 26, y: this.fy - 38 }; }
@@ -985,7 +1082,19 @@
       this.moons.push(m); sfx('blink'); Audio2.tone(900, .6, 'sine', .07, 1800); Particles.burst(m.sx, m.sy, 14, { color: '#cfe2ff', glow: true, max: 260 });
       if (this.moons.length >= MN.max) this.startMerge();
     }
-    canMoonFire() { return this.active && !this.down && this.grounded && !/^(hz|mk|transform|sunMerge|remount)/.test(this.state); }
+    canMoonFire() { return this.active && !this.down && this.grounded && !/^(hz|mk|xf|ec|transform|sunMerge|remount)/.test(this.state); }
+    // 초승달 화살: 달 개수(n)만큼 줄이 부채꼴로 나간다. 줄 사이 간격은 프로메 거리에서 ML.spacing px 이상(화살 굵기 12 + 프로메 폭 24 보다 충분히 넓다). 2줄이면 한 줄은 프로메에게, 다른 한 줄은 옆으로 비껴간다
+    moonLines(sx, sy, q, n = this.moons.length) {
+      const tx = q.cx, ty = q.cy - 6, d = Math.hypot(tx - sx, ty - sy), base = Math.atan2(ty - sy, tx - sx), step = Math.atan2(ML.spacing, Math.max(d, ML.minDist)), side = Math.random() < .5 ? -1 : 1, out = [];
+      for (let k = 0; k < n; k++) out.push(base + (k - Math.floor((n - 1) / 2)) * step * (n === 2 ? side : 1));
+      return out;
+    }
+    moonVolley(sx, sy, q) {
+      const E = this.enrK();
+      for (const an of this.moonLines(sx, sy, q, Math.max(1, this.moons.length))) World.add(new Bullet(sx, sy, Math.cos(an) * MN.arrow * E, Math.sin(an) * MN.arrow * E, { r: 6, dmg: 1, life: 2.8, color: '#cfe2ff', draw: drawMoonArrow }));
+    }
+    enrK() { return this.enr ? EN.k : 1; }
+    cT(base) { return this.enr ? Math.max(EN.floor, base / EN.k) : base; } // 예고 시간: 격앙이면 짧아지되 EN.floor 아래로는 안 내려간다
     updateMoons(dt) {
       if (!this.moons.length || !this.active || this.down) return;
       const cam = World.cam || { x: 0, y: 0 }, p = World.player; this.moonCD = Math.max(0, this.moonCD - dt);
@@ -1002,13 +1111,12 @@
       }
       for (const m of this.moons) {
         m.age += dt;
-        const lap = MN.lap * (1 - MN.lapStep * m.i), o = moonOrbit(m.i, m.u += dt / lap, cam); // 각속도 일정: 한 바퀴 = lap 초
+        const E = this.enrK(), lap = MN.lap * (1 - MN.lapStep * m.i), o = moonOrbit(m.i, m.u += dt * E / lap, cam), teleU = Math.max(EN.floor, MN.tele / E) * E / lap; // 각속도 일정: 한 바퀴 = lap 초 (격앙 중에는 E 배 빠르게, 화살 예고는 EN.floor 초 이상)
         if (m.age < MN.rise) { const k = easeInOut(m.age / MN.rise); m.x = lerp(m.sx, o.x, k); m.y = lerp(m.sy, o.y, k); m.glow = 0; } // 땅에서 솟아오르며 이미 도는 궤도에 부드럽게 합류
-        else { m.x = o.x; m.y = o.y; m.glow = clamp((m.u - (1 - MN.tele / lap)) / (MN.tele / lap), 0, 1); }
+        else { m.x = o.x; m.y = o.y; m.glow = clamp((m.u - (1 - teleU)) / teleU, 0, 1); }
         m.rot = m.i * 2.1 - .5 + m.u * Math.PI * 2; m.arc = 0; // 모양도 시계방향으로 일정하게 천천히 자전: 공전 한 바퀴에 한 바퀴
         if (m.age >= MN.rise && m.u >= 1 && this.moonCD <= 0 && p && this.canMoonFire()) { // 한 바퀴를 돌 때마다 프로메를 향해 화살 1발 (못 쏘는 동안에도 계속 돈다)
-          const q = World.aim(), an = Math.atan2(q.cy - 6 - m.y, q.cx - m.x);
-          World.add(new Bullet(m.x, m.y, Math.cos(an) * MN.arrow, Math.sin(an) * MN.arrow, { r: 6, dmg: 1, life: 2.8, color: '#cfe2ff', draw: drawMoonArrow }));
+          this.moonVolley(m.x, m.y, World.aim());
           Audio2.tone(1500, .2, 'triangle', .07, 700); m.u -= 1; m.glow = 0; this.moonCD = MN.spacing;
         }
       }
@@ -1020,7 +1128,7 @@
       this.setState('sunMerge'); Audio2.tone(500, MN.merge, 'sine', .07, 1500);
     }
     finishMerge() { // 태양이 되는 순간: 1페이즈로 되돌아가 체력 75%. 마차에 다시 오른다
-      this.moons = []; this.phase2 = false; this.hp = this.maxHp * .75; this.rageReset(); this.nightTarget = 0;
+      this.moons = []; this.phase2 = false; this.enr = false; this.hp = this.maxHp * .75; this.rageReset(); this.nightTarget = 0;
       World.lonasNight = 0; // 태양 섬광이 가리는 사이 즉시 아폴로(낮) 모습으로: 마차에는 아폴로만 탄다
       this.sun ={ x: this.sunPos.x, y: this.sunPos.y, t: 0 };
       for (const o of this.blocks) if (o.perm) { o.perm = false; o.moon = false; o.rem = rand(3, 4.5); o.life = o.rem + 1; o.spawnK = 1; o.burn = 0; } // 달석 → 다시 불타는 태양 블록
@@ -1030,7 +1138,7 @@
       UI.bubble(this, '…다시, 낮이야.', 2.2);
       this.setState('remount');
     }
-    killHazards() { for (const e of World.ents) if (e instanceof SunZone || e instanceof PoisonPatch || e instanceof PythonArrow || e instanceof LyreNote || e instanceof ChordWave || e instanceof SunFlash || e instanceof MoonMark) e.dead = true; this.horizon = null; this.chord = null; this.mark = null; }
+    killHazards() { for (const e of World.ents) if (e instanceof SunZone || e instanceof PoisonPatch || e instanceof PythonArrow || e instanceof LyreNote || e instanceof ChordWave || e instanceof SunFlash || e instanceof MoonMark || e instanceof EclipseVeil) e.dead = true; this.horizon = null; this.chord = null; this.mark = null; this.xf = null; this.ecl = null; }
 
     beginAttack(nm, p) {
       if (nm === 'arrow') { this.fireLeft = 3; this.setState('arrow'); }
@@ -1083,11 +1191,11 @@
       this.hurt(LY.dmg, w, {});
     }
     // ===== 큰 기믹 (1페이즈 태양 섬광 / 2페이즈 달 사냥꾼의 표적): 한 번에 하나만 — 다른 위험이 모두 사라진 뒤에만 시작 =====
-    hzReady() { return this.active && !this.down && this.horizonCD <= 0 && (this.phase2 || this.hp <= this.maxHp * .9); }
+    hzReady() { return this.active && !this.down && this.horizonCD <= 0 && (this.phase2 ? !this.ecBusy() : this.hp <= this.maxHp * .9); }
     hzClear() { for (const e of World.ents) if (!e.dead && (e instanceof SunZone || e instanceof PoisonPatch || e instanceof PythonArrow || e instanceof LyreNote || e instanceof ChordWave || e instanceof MoonDeer || e instanceof Bullet || e instanceof SunFlash || e instanceof MoonMark)) return false; return true; }
     hzStart(p) {
       const a = this.arena;
-      this.horizonCD = this.phase2 ? rand(14, 19) : rand(20, 26); this.oracle = null;
+      this.horizonCD = this.phase2 ? rand(14, 19) : rand(20, 26); this.oracle = null; this.chainN = 0; if (this.phase2) this.eclCD = Math.max(this.eclCD, 6);
       if (this.grounded) {
         this.facePlayer(); this.setState('mkCast'); sfx('warn');
         if (!this.markSaid && p) { this.markSaid = true; UI.bubble(p, '표적이 멈추면 벗어나! …아르테미스를 같이 넣으면?', 2.8); }
@@ -1136,7 +1244,7 @@
     }
     startTransform() {
       this.phase2 = true; this.nightTarget = 1; this.tele = null; this.drawK = 0; this.cast = 0;
-      this.rageReset(); this.moons = []; // 2페이즈 게이지는 3칸으로 새로 시작
+      this.rageReset(); this.moons = []; this.enr = false; this.chainN = 0; this.eclCD = rand(EC.cd0[0], EC.cd0[1]); // 2페이즈 게이지는 3칸으로 새로 시작
       this.fyStart = this.fy; this.setState('transform');
       UI.flash('#fff6d6', .4); Audio2.tone(900, 1.2, 'sine', .08, 220);
       for (const e of World.ents) if (e instanceof SunZone) e.phase = 'off', e.t = Math.max(e.t, 3.85);
@@ -1144,7 +1252,7 @@
       this.horizonCD = Math.min(this.horizonCD, rand(6, 10));
     }
     die() {
-      this.hp = 0; this.down = true; this.active = false; this.tele = null; this.drawK = 0; this.cast = 0; this.rageReset(); this.moons = []; this.sun = null;
+      this.hp = 0; this.down = true; this.active = false; this.enr = false; this.tele = null; this.drawK = 0; this.cast = 0; this.rageReset(); this.moons = []; this.sun = null;
       if (!this.grounded) { this.grounded = true; this.w = 34; this.h = 76; this.x = this.px - 17; this.y = this.groundY - 76; this.chAlpha = 0; }
       this.vx = 0; this.setState('down'); this.oracle = null; this.freezeBlocks(); this.killHazards();
       this.flashT = .4; UI.flash('#ffffff', .6);
@@ -1159,7 +1267,9 @@
       this.invul = !this.active || this.down || this.state === 'transform' || this.state === 'sunMerge' || this.state === 'remount';
       World.lonasNight = lerp(World.lonasNight || 0, this.nightTarget, 1 - Math.pow(.3, dt));
       this.backCD = Math.max(0, this.backCD - dt); this.deerCD = Math.max(0, this.deerCD - dt);
-      if (this.active && !this.down) this.horizonCD = Math.max(0, this.horizonCD - dt);
+      if (this.active && !this.down) { this.horizonCD = Math.max(0, this.horizonCD - dt); if (this.phase2) this.eclCD = Math.max(0, this.eclCD - dt); }
+      if (this.phase2 && this.active && !this.down && !this.enr && this.hp > 0 && this.hp <= this.maxHp * EN.hp && this.grounded && this.state !== 'transform' && this.state !== 'sunMerge') this.startEnrage();
+      this.enrFx = Math.max(0, this.enrFx - dt);
       if (this.tele) this.tele.t += dt;
       this.rageFlash = Math.max(0, this.rageFlash - dt);
       if (!this.phase2 && !this.rageBusy() && this.rage > 0) { this.rageT += dt; if (this.rageT >= RG.decay) { this.rageT -= RG.decay; this.rage--; } } // 1페이즈만: 15초 무피격마다 1칸 감소 (2페이즈는 줄지 않음)
@@ -1426,8 +1536,9 @@
     // ----- 페이즈 2: 지상 (달빛) -----
     updateGround(dt, p, a) {
       let grav = true;
-      this.drawK = Math.max(0, this.drawK - (this.state === 'coneDraw' ? 0 : dt * 4));
-      this.cast = this.state === 'deerCall' || this.state === 'mkHunt' ? this.cast : Math.max(0, this.cast - dt * 4);
+      this.drawK = Math.max(0, this.drawK - (this.state === 'coneDraw' || this.state === 'xfCast' ? 0 : dt * 4));
+      this.cast = this.state === 'deerCall' || this.state === 'mkHunt' || this.state === 'ecCast' ? this.cast : Math.max(0, this.cast - dt * 4);
+      const E = this.enrK();
       switch (this.state) {
         case 'gap2': {
           this.facePlayer();
@@ -1437,64 +1548,78 @@
           if ((dir < 0 && this.x < a.x0 + 30) || (dir > 0 && this.x + this.w > a.x1 - 30)) dir = 0;
           this.vx = dir * 170; this.running = dir !== 0;
           if (ad < 130 && this.backCD <= 0 && this.st > .2) { this.startBackstep(); break; }
-          if (this.st > this.gapDur) {
+          if (this.st > this.gapDur && this.ownClear()) { // 아직 달려오는 사슴 · 날아가는 내 화살이 있으면 그 위에 다음 패턴을 겹치지 않는다
             this.running = false;
             if (this.hzReady()) { if (p && this.hzClear()) this.hzStart(p); break; } // 표적 사냥 차례면 다른 위험이 모두 사라질 때까지 기다린다
-            const nm = this.pick([['cone', 4], ['deer', this.deerCD <= 0 ? 2.2 : 0]]);
-            if (nm === 'deer') { this.setState('deerCall'); this.deerCD = 4; }
-            else this.setState('coneDraw');
+            if (this.ecReady() && p) { this.ecStart(p); break; } // 월식 차례 (표적과는 겹치지 않는다)
+            const nm = this.pick([['cone', 3], ['deer', this.deerCD <= 0 ? 3.4 : 0], ['cross', this.ecBusy() ? 0 : 2.2]]);
+            this.p2Begin(nm, false);
           }
           break;
         }
-        case 'coneDraw':
+        // 원뿔 화살: 부채꼴 예고(CN.tele 초, 격앙이면 EN.floor 이상)가 활을 따라 프로메 쪽으로 겨눈다. 연계로 이어져도 예고 시간은 그대로
+        case 'coneDraw': {
           this.vx = 0; this.running = false;
-          if (this.st < .25) this.facePlayer();
-          this.drawK = clamp(this.st / .45, 0, 1);
-          if (this.st >= .45 && p) {
-            const b = this.bowPos();
-            const q = World.aim(); let base = Math.atan2(q.cy - b.y, q.cx - b.x);
-            // 앞쪽 원뿔로 제한
-            const fwd = this.face > 0 ? 0 : Math.PI;
-            let diff = Math.atan2(Math.sin(base - fwd), Math.cos(base - fwd));
-            base = fwd + clamp(diff, -.45, .45);
-            for (const o of [-.36, -.18, 0, .18, .36]) {
-              const an = base + o;
-              World.add(new Bullet(b.x, b.y, Math.cos(an) * 620, Math.sin(an) * 620, { r: 6, dmg: 1, life: .5, color: '#cfe2ff', draw: drawMoonArrow }));
-            }
-            Audio2.tone(1500, .2, 'triangle', .07, 700); Audio2.noise(.15, .12, 4000, 'highpass');
-            this.drawK = 0; this.setState('p2rec'); this.recDur = .55;
+          const T = this.cT(CN.tele);
+          if (this.st < T - .25) this.facePlayer();
+          this.drawK = clamp(this.st / T, 0, 1);
+          if (World.aim()) this.coneAng = this.coneBase(World.aim());
+          if (this.st >= T && p) { this.fireCone(this.coneAng); this.drawK = 0; this.p2End('cone', .55); }
+          break;
+        }
+        // 교차 사격: 아르테미스는 처음 겨눈 쪽(f)을 끝까지 본다. 원뿔 예고는 따라가고, 달빛 줄은 처음부터 고정
+        case 'xfCast': {
+          const xf = this.xf; this.vx = 0; this.running = false;
+          if (!xf) { this.setState('p2rec'); this.recDur = .5; break; }
+          this.face = xf.f; this.drawK = clamp(this.st / xf.T, 0, 1);
+          if (World.aim()) xf.ang = this.coneBase(World.aim());
+          if (this.st >= xf.T) { this.xfFire(); this.xf = null; this.drawK = 0; this.p2End('cross', .6); }
+          break;
+        }
+        // 월식 시전: 월식 장판이 예고(어두워질 구간 점선)를 띄우는 동안 활을 하늘로 든다. CH.ec 초 뒤 평소 대기로 돌아가 어둠이 깔릴 무렵 원뿔 · 사슴이 이어진다(표적 · 교차 사격은 월식이 끝날 때까지 없음)
+        case 'ecCast':
+          this.vx = 0; this.running = false; this.cast = clamp(this.st / .4, 0, 1);
+          if (!this.ecl || this.ecl.dead || this.st >= CH.ec) { this.cast = 0; this.toGap(); }
+          break;
+        // 연계 대기: 내 위험(사슴 · 표적 · 화살)이 사라지면 CH.gap 초 뒤 곧바로 다음 패턴 (예고는 그 패턴 그대로)
+        case 'p2link':
+          this.vx = 0; this.running = false; this.facePlayer();
+          if (this.ownClear()) {
+            this.linkGap += dt;
+            if (this.linkGap >= CH.gap) { const nm = p ? this.chainPick() : null; if (nm) this.p2Begin(nm, true); else this.toGap(); }
           }
+          if (this.st > CH.wait) this.toGap();
           break;
         case 'backstep':
           if (!this.done) { this.done = true; this.vx = -this.face * 380; this.vy = -560; Audio2.tone(600, .15, 'sine', .05, 900); }
           if (this.st > .15 && this.onGround) {
             this.vx = 0;
-            if (Math.random() < .6) this.setState('coneDraw'); else this.toGap();
+            if (Math.random() < .6 && this.ownClear()) { this.p2Begin('cone', false); this.chainN = 1; } else this.toGap();
           }
           break;
         case 'deerCall':
           this.vx = 0; this.running = false;
-          this.cast = clamp(this.st / .5, 0, 1);
-          if (this.st >= .6 && !this.done && p) {
+          this.cast = clamp(this.st / (.5 / E), 0, 1);
+          if (this.st >= .6 / E && !this.done && p) {
             this.done = true;
             const dir = World.aim().cx < this.cx ? -1 : 1;
-            World.add(new MoonDeer(dir, this.groundY, a));
+            World.add(new MoonDeer(dir, this.groundY, a, E));
           }
-          if (this.st >= 1.0) { this.cast = 0; this.setState('p2rec'); this.recDur = 1.0; }
+          if (this.st >= 1.0 / E) { this.cast = 0; this.p2End('deer', 1.0); }
           break;
         // --- 달 사냥꾼의 표적: 0.7초 하늘로 활을 들어 → 표적 3발(추적 → 고정 → 낙하). 시전 내내 제자리 ---
         case 'mkCast':
           this.vx = 0; this.running = false; this.facePlayer(); this.cast = clamp(this.st / .4, 0, 1);
-          if (this.st >= MK.cast) { this.mark = World.add(new MoonMark(this, this.cx, this.groundY)); this.setState('mkHunt'); }
+          if (this.st >= MK.cast / E) { this.mark = World.add(new MoonMark(this, this.cx, this.groundY)); this.setState('mkHunt'); }
           break;
         case 'mkHunt':
           this.vx = 0; this.running = false; this.facePlayer(); this.cast = 1;
-          if (!this.mark || this.mark.dead) { this.mark = null; this.setState('p2rec'); this.recDur = 1.1; }
+          if (!this.mark || this.mark.dead) { this.mark = null; this.p2End('mark', 1.1); }
           break;
         case 'mkStun': // 자기 화살에 맞아 주저앉음 (큰 딜 창)
           this.vx = 0; this.running = false;
           if (Math.random() < .3) Particles.add({ x: this.cx + rand(-24, 24), y: this.y + rand(0, 30), vy: -rand(30, 80), life: .5, size: 3, color: '#ffe27a', glow: true });
-          if (this.st > MK.stun) { this.mark = null; this.setState('p2rec'); this.recDur = .4; }
+          if (this.st > MK.stun) { this.mark = null; this.p2End('mkStun', .4); }
           break;
         case 'sunMerge': // 초승달 셋이 화면 위 가운데로 모여 태양이 된다 (무적 · 프로메 보호)
           this.vx = 0; this.running = false; this.cast = clamp(this.st / .5, 0, 1); grav = !this.onGround;
@@ -1510,6 +1635,97 @@
       }
       if (grav) { this.vy += GRAV * dt; moveBody(this, dt); }
       this.px = this.cx; this.fy = this.feet;
+    }
+    // ===== 2페이즈 패턴 공통: 연계 · 교차 사격 · 월식 · 격앙 =====
+    // 내가 만든 위험(사슴 · 표적 · 원뿔/교차 화살)이 해소됐는가: 연계는 이게 참일 때만 CH.gap 초 뒤 이어진다. 프로메를 지나쳐 멀어지는 사슴은 해소로 본다(피한 직후)
+    ownClear() {
+      const p = World.player;
+      for (const e of World.ents) {
+        if (e.dead) continue;
+        if (e instanceof MoonDeer) { if (!(p && e.phase === 'run' && (e.cx - p.cx) * e.dir > CH.passed)) return false; }
+        else if (e instanceof MoonMark || (e instanceof Bullet && e.lonasOwn)) return false;
+      }
+      return true;
+    }
+    ecBusy() { return !!this.ecl && !this.ecl.dead; }
+    p2Note(k, chained, tele) { this.p2log.push({ k, chained, tele: +tele.toFixed(3), link: chained ? +this.linkGap.toFixed(3) : null, t: +this.t.toFixed(2), enr: this.enr, moons: this.moons.length }); if (this.p2log.length > 80) this.p2log.shift(); }
+    // 패턴 시작. 교차 사격 계획이 안 서면(안전지대에 못 닿음 · 아레나 가장자리) 원뿔로 대신한다
+    p2Begin(nm, chained) {
+      this.chained = !!chained; if (!chained) this.chainN = 0;
+      if (nm === 'deer') { this.setState('deerCall'); this.deerCD = 4; this.p2Note('deer', chained, this.cT(.6) + Math.max(EN.floor, .85 / this.enrK())); return; }
+      if (nm === 'cross' && this.xfBegin()) { this.p2Note('cross', chained, this.xf.T); return; }
+      this.setState('coneDraw'); this.p2Note('cone', chained, this.cT(CN.tele));
+    }
+    // 패턴이 끝났다: 연계가 되면 공백 없이 p2link, 아니면 숨 돌리는 p2rec (격앙이면 공백 절반)
+    p2End(kind, rec) {
+      this.lastKind = kind;
+      if (this.chainN < 1 && kind !== 'mkStun' && this.phase2 && Math.random() < CH.p) { this.chainN++; this.linkGap = 0; this.setState('p2link'); return; }
+      this.setState('p2rec'); this.recDur = rec * (this.enr ? EN.gap : 1);
+    }
+    chainPick() {
+      const c = (CH.next[this.lastKind] || []).filter(k => k === 'deer' ? this.deerCD <= 0 : k === 'cross' ? !this.ecBusy() && !!World.player && !!this.xfPlan(World.player) : true);
+      return c.length ? c[Math.floor(Math.random() * c.length)] : null;
+    }
+    coneBase(q) {
+      const b = this.bowPos(), fwd = this.face > 0 ? 0 : Math.PI, base = Math.atan2(q.cy - b.y, q.cx - b.x), diff = Math.atan2(Math.sin(base - fwd), Math.cos(base - fwd));
+      return fwd + clamp(diff, -.45, .45);
+    }
+    fireCone(ang) {
+      const b = this.bowPos(), E = this.enrK();
+      for (const o of CN.spread) { const an = ang + o, e = World.add(new Bullet(b.x, b.y, Math.cos(an) * CN.speed * E, Math.sin(an) * CN.speed * E, { r: 6, dmg: 1, life: CN.life / E, color: '#cfe2ff', draw: drawMoonArrow })); e.lonasOwn = true; }
+      Audio2.tone(1500, .2, 'triangle', .07, 700); Audio2.noise(.15, .12, 4000, 'highpass');
+    }
+    // ----- 교차 사격: 아르테미스 정면 원뿔 + 초승달이 위에서 쏘는 달빛 줄. 줄은 '원뿔을 피해 도망칠 가장 가까운 자리'(원뿔 끝 바로 밖 · 아르테미스 바로 뒤)를 막는다.
+    // 원뿔만 보고 가까운 바깥으로 피하면 그 줄에 맞고, 줄만 보고 서 있으면 원뿔에 맞는다. 두 예고를 모두 읽고 그 너머(안전지대)로 가야 한다. 줄 수 = 초승달 수(없으면 1줄, 최대 3줄).
+    xfT() { return this.enr ? Math.max(XF.floor, XF.tele / EN.k) : XF.tele; }
+    xfPlan(p) {
+      const a = this.arena, q = World.aim(); if (!q || !p) return null;
+      const A = this.cx, f = q.cx >= A ? 1 : -1, T = this.xfT(), gy = this.groundY;
+      const cand = [{ e: A + f * XF.eFar, x: A + f * XF.pFar, esc: A + f * (CN.hit + 14) }, { e: A + f * XF.eBack, x: A + f * XF.pBack, esc: A - f * 6 }];
+      const pk = cand.filter(o => o.x >= a.x0 + 40 && o.x <= a.x1 - 40).sort((u, v) => Math.abs(u.x - p.cx) - Math.abs(v.x - p.cx));
+      const es = cand.filter(o => o.e >= a.x0 + 20 && o.e <= a.x1 - 20).sort((u, v) => Math.abs(u.esc - p.cx) - Math.abs(v.esc - p.cx));
+      if (!pk.length || !es.length || Math.abs(pk[0].x - p.cx) > XF.walk * (T - XF.react)) return null;
+      const n = Math.max(1, this.moons.length), lanes = [{ x: es[0].e }];
+      if (n >= 2 && es[1]) lanes.push({ x: es[1].e });
+      if (n >= 3 && Math.abs(p.cx - pk[0].x) > 90) lanes.push({ x: clamp(p.cx, a.x0 + 30, a.x1 - 30) });
+      return { A, f, T, gy, mx: A, my: gy - XF.mH, lanes, pockets: pk.map(o => o.x), ang: 0 };
+    }
+    xfBegin() {
+      const p = World.player, plan = this.xfPlan(p); if (!plan) return false;
+      this.xf = plan; this.face = plan.f; this.setState('xfCast'); sfx('warn');
+      if (!this.xfSaid && p) { this.xfSaid = true; UI.bubble(p, '정면 화살 + 위에서 달빛! 두 예고를 모두 피할 자리를 찾아!', 2.8); }
+      return true;
+    }
+    xfFire() {
+      const xf = this.xf, E = this.enrK();
+      this.fireCone(xf.ang);
+      for (const L of xf.lanes) {
+        const an = Math.atan2(xf.gy - 31 - xf.my, L.x - xf.mx), e = World.add(new Bullet(xf.mx, xf.my, Math.cos(an) * XF.speed * E, Math.sin(an) * XF.speed * E, { r: 6, dmg: 1, life: XF.life / E, color: '#cfe2ff', draw: drawMoonArrow }));
+        e.lonasOwn = true;
+      }
+      Audio2.tone(1900, .25, 'triangle', .08, 800); World.shake(3, .12);
+    }
+    // ----- 월식 장판 -----
+    ecReady() { return this.phase2 && this.active && !this.down && this.grounded && this.eclCD <= 0 && this.horizonCD > EC.nearMark && !this.ecBusy() && !!World.player; }
+    // 어두운 구간: 프로메가 서 있는 곳(좌우 w1) + 가능하면 다른 한 곳(w2). 밝은 구간은 프로메 바로 옆에 minLit 이상 항상 남는다
+    ecPlan(px) {
+      const a = this.arena, d1 = { x0: Math.max(a.x0, px - EC.w1), x1: Math.min(a.x1, px + EC.w1) }, bands = [d1];
+      const L = d1.x0 - a.x0, R = a.x1 - d1.x1, side = R >= L ? 1 : -1, room = (side > 0 ? R : L) - EC.minLit - EC.w2;
+      if (room > 20 && Math.random() < .8) {
+        const off = rand(0, room);
+        bands.push(side > 0 ? { x0: a.x1 - EC.w2 - off, x1: a.x1 - off } : { x0: a.x0 + off, x1: a.x0 + off + EC.w2 });
+      }
+      return bands;
+    }
+    ecStart(p) {
+      this.eclCD = rand(EC.cd[0], EC.cd[1]); this.horizonCD = Math.max(this.horizonCD, 5); this.chainN = 0;
+      this.ecl = World.add(new EclipseVeil(this.ecPlan(p.cx), this.groundY, this.arena, this.enr ? Math.max(EC.teleMin, EC.tele / EN.k) : EC.tele));
+      this.facePlayer(); this.setState('ecCast'); sfx('warn'); Audio2.tone(300, 1.2, 'sine', .06, 120);
+      if (!this.eclSaid) { this.eclSaid = true; UI.bubble(p, '월식! 어두워지는 구간은 느리고 점프도 못 해 — 밝은 곳으로 나가!', 2.8); }
+    }
+    startEnrage() {
+      this.enr = true; this.enrFx = 1.1; sfx('warn'); sfx('boom'); World.shake(5, .3); UI.flash('#ff8aa0', .3); Audio2.tone(240, 1, 'sawtooth', .07, 700);
+      Particles.burst(this.cx, this.cy, 24, { color: '#ff8aa0', glow: true, max: 340 }); UI.bubble(this, '…더는 기다려 주지 않아.', 2);
     }
     startBackstep() { this.backCD = 2.4; this.setState('backstep'); }
 
@@ -1569,6 +1785,21 @@
         c.setLineDash([]); c.restore();
       }
       if (this.chord && !this.chord.sent && World.player) this.drawChord(c, World.player);
+      // 2페이즈 예고: 원뿔 화살 부채꼴(주황빛) · 교차 사격(정면 원뿔 + 위에서 달빛 줄, 줄은 파랑)
+      if (this.grounded && this.state === 'coneDraw') drawConeTele(c, this.bowPos(), this.coneAng, clamp(this.st / this.cT(CN.tele), 0, 1), this.t, '255,140,110', null);
+      if (this.grounded && this.state === 'xfCast' && this.xf) {
+        const xf = this.xf, k = clamp(this.st / xf.T, 0, 1);
+        drawConeTele(c, this.bowPos(), xf.ang, k, this.t, '255,140,110', '정면 화살');
+        drawXfLanes(c, xf, k, this.st >= xf.T - .3, this.t);
+      }
+      // 격앙: 붉은 기운 고리 (체력 25% 이하) + 전환 순간 퍼지는 고리
+      if (this.enr && this.grounded && !this.down) {
+        const pu = .5 + .5 * Math.sin(this.t * 9), ex = this.px, ey = this.fy - 44;
+        c.save(); c.lineWidth = 4; c.strokeStyle = `rgba(255,90,120,${.35 + .3 * pu})`; ell(c, ex, ey, 40 + 4 * pu, 58 + 4 * pu); c.stroke();
+        c.lineWidth = 2; c.strokeStyle = `rgba(255,200,210,${.5 + .3 * pu})`; ell(c, ex, ey, 34, 52); c.stroke();
+        if (this.enrFx > 0) { const k = 1 - this.enrFx / 1.1; c.lineWidth = 7 * (1 - k); c.strokeStyle = `rgba(255,120,150,${1 - k})`; ell(c, ex, ey, 40 + 220 * k, 58 + 160 * k); c.stroke(); }
+        c.restore();
+      }
       // 신탁 문양 (다음 공격 예고)
       if (this.oracle) drawOracle(c, this.px, this.fy - 118, this.oracle.nm, this.oracle.t / .55, this.t);
       // 그림자
@@ -1604,7 +1835,20 @@
     }
   }
 
-  Lonas.RG = RG; Lonas.MN = MN; // QA 가 상수를 읽고 구성을 바꿔 볼 수 있게
+  Lonas.RG = RG; Lonas.MN = MN; Lonas.CH = CH; Lonas.CN = CN; Lonas.ML = ML; Lonas.XF = XF; Lonas.EC = EC; Lonas.EN = EN; // QA 가 상수를 읽고 구성을 바꿔 볼 수 있게
+
+  // 월식 장판: 어두운 구간 안의 프로메는 느려지고(stickyT: 이동 절반 · 점프 낮음), 점프 속도는 EC.vyCap 으로 눌리고, 활공이 막힌다. 대시 · 피해는 그대로.
+  const playerUpdateLonas = Player.prototype.update;
+  Player.prototype.update = function (dt) {
+    const b = World.boss, v = b instanceof Lonas && b.active && !b.down && b.ecl, dark = !!v && !v.dead && v.holds(this.cx);
+    if (dark) this.stickyT = Math.max(this.stickyT || 0, EC.sticky);
+    playerUpdateLonas.call(this, dt);
+    if (dark) {
+      this.glide = false; this.glideArmed = false;
+      if (this.vy < -EC.vyCap) this.vy = -EC.vyCap;
+      if (Math.random() < dt * 8) Particles.add({ x: this.cx + rand(-10, 10), y: this.feet - rand(0, 20), vy: -rand(10, 30), life: .5, size: 3, color: '#7f98c4' });
+    }
+  };
 
   // ---------- 테마: 제니스 (밝은 지상 낙원 / 달빛 밤) ----------
   const STONES = [['#4be37f', .18, .2], ['#ffd65a', .34, .12], ['#ff5d6c', .66, .14], ['#2b3a8f', .82, .22], ['#5aa8ff', .5, .07]];

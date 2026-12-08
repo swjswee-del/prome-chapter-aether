@@ -8,18 +8,21 @@
 //  · 카메라가 살아 있는 동안 오큘러스는 감시 방벽으로 피해를 크게 덜 받고, 카메라를 모두 부수면 노출(피해 증가)
 //  · 카메라를 전부 부수는 순간 오큘러스가 '빈사'(1페이즈 4초 · 2페이즈 3초): 공격을 멈추고 받는 피해 ×1.6. 첫 카메라가 복구되면 즉시 끝, 재발동은 10초 뒤부터
 //  · 카메라는 프로메의 최근 3초 동선을 녹화해 '재방송' 유령으로 되돌려 보낸다 (가만히 서 있으면 그 자리에 유령)
-//  · 카메라 해킹: 부서진 카메라 아래에서 F → 아군 카메라(한 번에 1대). 그 자리에서 수직 아래로 고정된 빛 안의 오큘러스는 계속 보인다
+//  · 카메라 해킹: 부서진 카메라 아래에서 F → 아군 카메라(한 번에 1대, 9초). 그 자리에서 수직 아래로 고정된 빛 안의 오큘러스는 계속 보인다. 시간이 다 되거나 다른 카메라를 해킹하면 다시 부서진 카메라로 돌아가 보스가 복구한다
 //  · 카론의 동전: 무작위로 흩어진 동전 3개를 모으면 12초간 스틱스 감속이 사라지고 빨라진다
-// 하데스 모티프: 케르베로스(머리 셋 그림자 사냥개), 스틱스 강(발이 느려지는 검은 물), 비덴트(두 갈래 창), 어둠의 투구
+// 하데스 모티프: 케르베로스(머리 셋 그림자 사냥개 — 달려오다 프로메 앞에서 도약해 덮친다), 스틱스 강(발이 느려지는 검은 물), 비덴트(두 갈래 창), 어둠의 투구
 // 1페이즈: 카메라 3대 + 그림자 이동/구체/분신/재방송/사냥개/스틱스 · 2페이즈(HP 50%): 조명 소등 + 카메라 불빛만, 카메라 4대, 암전 연속 창
 (() => {
 
 const hr = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const VIO = '#8f7dff', NAVY = '#1c1f4a', NAVY_D = '#11132e';
 // 카메라 복구 시간(초) · 빈사 상태: 지속(1p/2p) · 재발동 대기 · 받는 피해 배율(전멸 노출 ×1.3 을 대체) · 2페이즈 암전 목표
-const EYE_REPAIR_P1 = 11, EYE_REPAIR_P2 = 10, DAZE_DUR_P1 = 4, DAZE_DUR_P2 = 3, DAZE_CD = 10, DAZE_MUL = 1.6, DAZE_DARK = .55;
-// 카메라 해킹: 아군 빛 기둥의 반폭 · F 를 누를 수 있는 좌우 거리
-const ALLY_HALF = 75, HACK_REACH = 60, ALLY = '#5ff3ff';
+// (11/10 → 6/7: 절반 가까이 줄이되, 카메라를 전부 부숴야 하는 빈사 규칙이 성립하도록 3대(1p)·4대(2p)를 돌아다니며 부술 최소 시간을 남긴다)
+const EYE_REPAIR_P1 = 6, EYE_REPAIR_P2 = 7, DAZE_DUR_P1 = 4, DAZE_DUR_P2 = 3, DAZE_CD = 10, DAZE_MUL = 1.6, DAZE_DARK = .55;
+// 카메라 해킹: 아군 빛 기둥의 반폭 · F 를 누를 수 있는 좌우 거리 · 아군으로 남는 시간(초) · 풀린 직후 같은 카메라를 다시 해킹할 수 없는 시간
+const ALLY_HALF = 75, HACK_REACH = 60, ALLY = '#5ff3ff', HACK_SEC = 9, HACK_LOCK = 1.2;
+// 케르베로스 도약: 프로메 앞 이 거리에서 웅크리고(착지점 고정) 뛴다 · 웅크림 · 체공 · 정점 높이 · 착지 충격 반폭 · 충격 높이 · 충격 판정 지속 · 착지 뒤 빈틈(1p/2p)
+const HOUND_RANGE = 340, HOUND_CROUCH = [.42, .32], HOUND_FLY = [.66, .56], HOUND_APEX = [170, 190], HOUND_HALF = 105, HOUND_HIGH = 58, HOUND_ACTIVE = .14, HOUND_STUN = [1.3, 1.0], HOUND_RUN = [800, 920];
 // 스틱스: 감속(stickyT, 속도 1/2)에 더해 이동 거리를 이 배율로 줄인다 (합쳐 30%) · 카론의 동전: 필요 수 · 효과 시간 · 가속 배율 · 첫 등장 · 효과 뒤 재등장
 const STYX_MUL = .6, COIN_NEED = 3, FERRY_SEC = 12, FERRY_MUL = 1.25, COIN_FIRST = 3, COIN_RESPAWN = 8;
 
@@ -227,16 +230,24 @@ class OculusEye extends Enemy {
     super(slotX - 15, baseY - 15, 30, 30, 3);
     this.boss = boss; this.slotX = slotX; this.baseX = slotX; this.baseY = baseY; this.range = range; this.ph = ph;
     this.heavy = true; this.broken = false; this.respawnT = 0; this.ang = Math.PI / 2; this.sweep = Math.PI / 2; this.z = 2; this.spawnK = 0; this.sees = false; this.lockT = 0;
-    this.ally = false; this.allyK = 0; // 해킹한 아군 카메라 · 빛이 켜지는 정도
+    this.ally = false; this.allyK = 0; this.allyT = 0; this.hackLockT = 0; // 해킹한 아군 카메라 · 빛이 켜지는 정도 · 아군으로 남은 시간 · 풀린 직후 재해킹 금지 시간
   }
+  get repairSec() { return this.boss.phase2 ? EYE_REPAIR_P2 : EYE_REPAIR_P1; }
   get half() { return this.boss.phase2 ? .3 : .27; }
   update(dt) {
     super.update(dt);
     this.spawnK = Math.min(1, this.spawnK + dt * 2);
     this.lockT = Math.max(0, this.lockT - dt);
+    this.hackLockT = Math.max(0, this.hackLockT - dt);
     if (this.broken) {
       this.sees = false;
-      if (this.ally) { this.allyK = Math.min(1, this.allyK + dt * 2.5); return; } // 아군 카메라는 복구되지 않고 그 자리에서 비춘다
+      // 아군 카메라: 그 자리에서 비추다가 시간이 다 되면 해킹이 풀려 다시 부서진 카메라(보스가 복구)로 돌아간다
+      if (this.ally) {
+        this.allyT -= dt;
+        if (this.allyT <= 0) { this.release(true); return; }
+        this.allyK = Math.min(1, this.allyK + dt * 2.5, this.allyT / .6);
+        return;
+      }
       if (this.canHack() && Input.hit('interact')) { for (const k of KEYMAP.interact) Input.pressed[k] = false; this.boss.hack(this); return; }
       this.respawnT -= dt;
       if (Math.random() < .2) Particles.add({ x: this.cx + rand(-8, 8), y: this.cy, vx: rand(-40, 40), vy: rand(40, 120), g: 400, life: .4, size: 2, color: '#ffd27a' });
@@ -259,14 +270,20 @@ class OculusEye extends Enemy {
     this.sees = false;
     if (p && b.active && !b.down) this.sees = this.covers(p.cx, p.cy);
   }
-  canHack() { const p = World.player, b = this.boss; return this.broken && !this.ally && b.active && !b.down && !!p && p.ctrl && !p.downed && !UI.busy() && Math.abs(p.cx - this.cx) < HACK_REACH; }
+  // 해킹 해제: 시간 만료 · 다른 카메라 해킹 · 정리. 부서진 일반 카메라로 돌아가 복구 타이머가 새로 시작된다
+  release(timeout) {
+    if (!this.ally) return;
+    this.ally = false; this.allyK = 0; this.allyT = 0; this.respawnT = this.repairSec; this.hackLockT = HACK_LOCK;
+    if (timeout) { sfx('warn'); Particles.burst(this.cx, this.cy, 14, { color: ALLY, glow: true, max: 220 }); this.boss.alerts.push({ x: this.cx, y: this.cy - 26, t: 0, text: '해킹 종료', col: '#c9c3ff' }); }
+  }
+  canHack() { const p = World.player, b = this.boss; return this.broken && !this.ally && this.hackLockT <= 0 && b.active && !b.down && !!p && p.ctrl && !p.downed && !UI.busy() && Math.abs(p.cx - this.cx) < HACK_REACH; }
   // 아군 빛 기둥(수직 아래 고정)이 몸에 걸치는가
   allyLights(o) { return this.ally && !this.dead && this.allyK > .4 && o.x < this.cx + ALLY_HALF && o.x + o.w > this.cx - ALLY_HALF && o.y + o.h > this.cy; }
   covers(x, y) { const dx = x - this.cx, dy = y - this.cy; return Math.abs(angDiff(Math.atan2(dy, dx), this.ang)) < this.half && Math.hypot(dx, dy) < this.coneLen() + 40; }
   coneLen() { const gy = this.boss.groundY; return Math.min(700, (gy - this.cy) / Math.max(.3, Math.sin(this.ang))); }
   floorSpot() { const L = this.coneLen(); return { x: this.cx + Math.cos(this.ang) * L, y: this.cy + Math.sin(this.ang) * L }; }
   die() {
-    this.broken = true; this.hittable = false; this.respawnT = this.boss.phase2 ? EYE_REPAIR_P2 : EYE_REPAIR_P1; this.sees = false;
+    this.broken = true; this.hittable = false; this.respawnT = this.repairSec; this.sees = false;
     sfx('boom'); World.shake(3, .12);
     Particles.burst(this.cx, this.cy, 16, { color: '#c9c3ff', glow: true, max: 260 });
     this.boss.onEyeBroken(this);
@@ -341,7 +358,6 @@ class OculusEye extends Enemy {
     c.fillStyle = 'rgba(95,243,255,.3)'; ell(c, x, gy, h, 9); c.fill();
     c.globalCompositeOperation = 'source-over'; c.strokeStyle = 'rgba(160,250,255,.75)'; c.lineWidth = 1.8;
     c.beginPath(); c.moveTo(x - h, y + 46); c.lineTo(x - h, gy); c.moveTo(x + h, y + 46); c.lineTo(x + h, gy); c.stroke();
-    c.fillStyle = '#d5fbff'; c.strokeStyle = NAVY_D; c.lineWidth = 4; c.font = font(12, true); c.textAlign = 'center'; c.strokeText('아군', x, y - 24); c.fillText('아군', x, y - 24);
     c.restore();
   }
   // 해킹할 수 있을 때: 켜질 범위(수직 아래)를 점선으로 미리 보여 준다
@@ -349,7 +365,22 @@ class OculusEye extends Enemy {
     const x = this.cx, y = this.cy, gy = this.boss.groundY;
     c.save(); c.strokeStyle = 'rgba(95,243,255,.6)'; c.lineWidth = 1.5; c.setLineDash([6, 8]);
     c.beginPath(); c.moveTo(x - ALLY_HALF, y + 46); c.lineTo(x - ALLY_HALF, gy); c.moveTo(x + ALLY_HALF, y + 46); c.lineTo(x + ALLY_HALF, gy); c.stroke(); c.setLineDash([]);
-    c.fillStyle = '#d5fbff'; c.strokeStyle = NAVY_D; c.lineWidth = 5; c.font = font(15, true); c.textAlign = 'center'; c.strokeText('F 해킹', x, y + 50); c.fillText('F 해킹', x, y + 50);
+    c.restore();
+  }
+  // 글자는 맨 위(HUD 단계, 월드 좌표)에서 그린다: 어둠 · 앞 지지대 · 케이블에 가려지지 않게
+  drawTop(c) {
+    const x = this.cx, y = this.cy, a = this.spawnK;
+    c.save(); c.globalAlpha = a; c.textAlign = 'center'; c.strokeStyle = NAVY_D; c.fillStyle = '#d5fbff';
+    if (this.ally) {
+      const k = clamp(this.allyT / HACK_SEC, 0, 1), warn = this.allyT < 2.5 && Math.sin(G.t * 16) > 0;
+      // 남은 시간: 카메라 위의 작은 막대 + 초
+      c.fillStyle = 'rgba(8,10,30,.85)'; rrect(c, x - 28, y - 38, 56, 9, 4); c.fill();
+      c.fillStyle = warn ? '#ff8a93' : ALLY; rrect(c, x - 27, y - 37, Math.max(3, 54 * k), 7, 3); c.fill();
+      c.strokeStyle = NAVY_D; c.lineWidth = 1.2; rrect(c, x - 28, y - 38, 56, 9, 4); c.stroke();
+      const txt = `아군 ${Math.max(0, this.allyT).toFixed(1)}초`; c.fillStyle = warn ? '#ffd0d4' : '#d5fbff'; c.lineWidth = 4; c.font = font(12, true); c.strokeText(txt, x, y - 44); c.fillText(txt, x, y - 44);
+    } else if (this.canHack()) {
+      c.lineWidth = 5; c.font = font(15, true); c.strokeText('F 해킹', x, y + 50); c.fillText('F 해킹', x, y + 50);
+    }
     c.restore();
   }
 }
@@ -396,6 +427,10 @@ class GhostStrike extends Entity {
     const p = World.player;
     if (!this.hit && this.fade < .15 && p && overlap(this, p)) { if (p.damage(2, this)) this.hit = true; }
   }
+  // 글자는 맨 위(HUD 단계, 월드 좌표)에서 그린다
+  drawTop(c) {
+    if (this.wait > 0) { const s0 = this.path[0]; c.save(); c.fillStyle = `rgba(255,214,224,${.6 + .4 * Math.sin(G.t * 12)})`; c.strokeStyle = NAVY_D; c.lineWidth = 4; c.font = font(14, true); c.textAlign = 'center'; c.strokeText('▶ 재방송', s0.x, s0.f - 80); c.fillText('▶ 재방송', s0.x, s0.f - 80); c.restore(); }
+  }
   draw(c) {
     const q = this.pos();
     if (this.wait > 0) {
@@ -404,7 +439,6 @@ class GhostStrike extends Entity {
       this.path.forEach((pt, i) => { i ? c.lineTo(pt.x, pt.f - 4) : c.moveTo(pt.x, pt.f - 4); }); c.stroke(); c.setLineDash([]);
       const s0 = this.path[0]; c.strokeStyle = `rgba(255,77,106,${.4 + .5 * k})`; ell(c, s0.x, s0.f - 4, 22 - 8 * k, 6); c.stroke();
       c.globalAlpha = .25 + .25 * k; drawProme(c, s0.x, s0.f, s0.face, { t: G.t, air: false }); c.restore();
-      c.save(); c.fillStyle = `rgba(255,214,224,${.6 + .4 * Math.sin(G.t * 12)})`; c.font = font(14, true); c.textAlign = 'center'; c.fillText('▶ 재방송', s0.x, s0.f - 80); c.restore();
       return;
     }
     c.save(); c.globalAlpha = (1 - clamp(this.fade / .45, 0, 1)) * .7;
@@ -416,39 +450,16 @@ class GhostStrike extends Entity {
   }
 }
 
-// ----- 케르베로스: 머리 셋 달린 그림자 사냥개가 바닥을 가로질러 돌진 -----
-class CerberusWave extends Entity {
-  constructor(boss, side) {
-    const a = boss.arena; super(0, 0, 120, 52);
-    this.boss = boss; this.side = side; this.dir = -side; this.gy = boss.groundY; this.sx = side < 0 ? a.x0 - 90 : a.x1 + 90; this.cx0 = this.sx; this.tele = .85; this.hit = false; this.z = 6; this.sp = boss.phase2 ? 820 : 680;
-    this.x = this.sx - 60; this.y = this.gy - 52;
-  }
-  update(dt) {
-    super.update(dt);
-    if (this.boss.down) { this.dead = true; return; }
-    if (this.t < this.tele) return;
-    if (!this.ran) { this.ran = true; sfx('boom'); World.shake(4, .15); }
-    this.cx0 += this.dir * this.sp * dt; this.x = this.cx0 - 60; this.y = this.gy - 52;
-    const p = World.player; if (!this.hit && p && overlap(this, p)) { if (p.damage(2, this)) this.hit = true; }
-    if ((this.dir > 0 && this.cx0 > this.boss.arena.x1 + 140) || (this.dir < 0 && this.cx0 < this.boss.arena.x0 - 140)) this.dead = true;
-    if (Math.random() < .7) Particles.add({ x: this.cx0 - this.dir * 50, y: this.gy - rand(6, 50), vx: -this.dir * 60, vy: -rand(10, 50), life: .35, size: 3, color: VIO, glow: true });
-  }
-  draw(c) {
-    const gy = this.gy, a = this.boss.arena;
-    if (this.t < this.tele) {
-      const k = this.t / this.tele;
-      c.save(); c.fillStyle = `rgba(143,125,255,${.06 + .14 * k})`; c.fillRect(a.x0, gy - 58, a.x1 - a.x0, 58);
-      c.strokeStyle = `rgba(255,77,106,${.4 + .5 * k})`; c.lineWidth = 2; c.setLineDash([14, 10]); c.beginPath(); c.moveTo(a.x0, gy - 60); c.lineTo(a.x1, gy - 60); c.stroke(); c.setLineDash([]);
-      const ex = this.side < 0 ? a.x0 + 50 : a.x1 - 50; c.fillStyle = `rgba(255,214,224,${.6 + .4 * Math.sin(G.t * 16)})`;
-      c.beginPath(); c.moveTo(ex + this.dir * 30, gy - 100); c.lineTo(ex - this.dir * 8, gy - 116); c.lineTo(ex - this.dir * 8, gy - 84); c.closePath(); c.fill();
-      c.font = font(14, true); c.textAlign = 'center'; c.fillText('점프!', ex, gy - 126); c.restore();
-      return;
-    }
-    const x = this.cx0, d = this.dir, ph = this.t * 22, run = Math.sin(ph);
-    c.save(); c.translate(x, gy); c.scale(d, 1);
+// ----- 케르베로스: 머리 셋 달린 그림자 사냥개. 달려오다가 프로메 앞에서 웅크리고, 뛰어올라 덮친다 -----
+// 사냥개 몸 그리기 (발밑 기준). o: ph 다리 위상 · rot 기울기 · sq 웅크림(0~1) · jaw 턱 벌림 · lift 공중 높이
+function drawHound(c, x, gy, d, t, o = {}) {
+  const ph = o.ph ?? t * 22, run = Math.sin(ph), jawB = o.jaw || 0;
+  c.save(); c.translate(x, gy - (o.lift || 0)); c.scale(d, 1);
+  if (o.rot) { c.translate(0, -30); c.rotate(o.rot); c.translate(0, 30); }
+  if (o.sq) c.scale(1, 1 - o.sq * .24);
     const FUR = '#211d52', FUR_L = '#2f2a6a', HIDE = ['#443d8c', '#2a2562', '#171440'];
     // 꼬리 불꽃 연기 (뒤로 흩날림)
-    for (let i = 0; i < 5; i++) { const k = (this.t * 3 + i / 5) % 1; c.fillStyle = `rgba(120,90,255,${.35 * (1 - k)})`; ell(c, -58 - k * 40, -34 - k * 14 + Math.sin(ph + i) * 3, 9 * (1 - k) + 2, 5 * (1 - k) + 1.5); c.fill(); }
+    for (let i = 0; i < 5; i++) { const k = (t * 3 + i / 5) % 1; c.fillStyle = `rgba(120,90,255,${.35 * (1 - k)})`; ell(c, -58 - k * 40, -34 - k * 14 + Math.sin(ph + i) * 3, 9 * (1 - k) + 2, 5 * (1 - k) + 1.5); c.fill(); }
     // 다리 (먼 쪽은 어둡게) — 무릎이 접히는 질주
     const leg = (lx, p, far) => {
       const sw = Math.sin(ph + p), lift = Math.max(0, Math.cos(ph + p)) * 7, hx = lx, hy = -22, kx = lx + sw * 9 + 2, ky = -11 - lift * .4, px = lx + sw * 17, py = -lift;
@@ -469,7 +480,7 @@ class CerberusWave extends Entity {
     c.fillStyle = '#c9c4e8'; for (let i = 0; i < 5; i++) { c.beginPath(); c.moveTo(24 + i * 3.8, -41 + i * 3.2); c.lineTo(27 + i * 3.8, -46 + i * 3.2); c.lineTo(29 + i * 3.8, -40 + i * 3.2); c.closePath(); c.fill(); }
     // 머리 셋 (목 + 두개골 + 벌린 턱)
     const head = (bx, by, hx, hy, i) => {
-      const jaw = .22 + (Math.sin(ph * .5 + i * 2) * .5 + .5) * .22;
+      const jaw = .22 + (Math.sin(ph * .5 + i * 2) * .5 + .5) * .22 + jawB;
       c.strokeStyle = OUT; c.lineWidth = 12; c.lineCap = 'round'; c.beginPath(); c.moveTo(bx, by); c.quadraticCurveTo((bx + hx) / 2, (by + hy) / 2 - 6, hx, hy); c.stroke();
       c.strokeStyle = FUR; c.lineWidth = 9; c.beginPath(); c.moveTo(bx, by); c.quadraticCurveTo((bx + hx) / 2, (by + hy) / 2 - 6, hx, hy); c.stroke(); c.lineCap = 'butt';
       c.save(); c.translate(hx, hy); c.rotate(-.1 + i * .06 + run * .03);
@@ -487,6 +498,141 @@ class CerberusWave extends Entity {
       c.restore();
     };
     head(30, -40, 36, -58, 0); head(34, -34, 52, -40, 1); head(30, -28, 41, -22, 2);
+  c.restore();
+}
+
+// 흐름: tele(달려올 길 예고) → run(달리기, 점프 지점이 프로메 앞 HOUND_RANGE 에 따라붙음) → crouch(웅크림, 착지점 고정) → fly(체공) → land(착지 충격) → stun(빈틈) → leave
+// 몸은 충격 순간(land)에만 아프다. 달리거나 날아가는 동안의 몸에는 피해가 없다 (피하는 법: 착지 범위 밖으로 · 대시 무적 · 충격 높이 위로 점프)
+class CerberusLeap extends Entity {
+  constructor(boss, side) {
+    const a = boss.arena; super(0, 0, 120, 52);
+    this.boss = boss; this.side = side; this.dir = -side; this.gy = boss.groundY; this.cx0 = side < 0 ? a.x0 - 90 : a.x1 + 90; this.spawnX = this.cx0;
+    this.i = boss.phase2 ? 1 : 0; this.tele = .75; this.sp = HOUND_RUN[this.i]; this.mode = 'tele'; this.mt = 0; this.hit = false; this.z = 6;
+    this.takeX = this.cx0; this.fromX = this.cx0; this.landX = this.cx0; this.air = 0; this.fade = 1;
+    this.x = this.cx0 - 60; this.y = this.gy - 52;
+  }
+  go(m) { this.mode = m; this.mt = 0; }
+  // 점프 지점: 프로메(미끼가 있으면 미끼) 앞 HOUND_RANGE. 도약을 시작하기 전까지는 프로메를 따라 움직인다
+  predict() { const a = this.boss.arena, q = World.aim(); if (q) this.takeX = clamp(q.cx - this.dir * HOUND_RANGE, a.x0, a.x1); }
+  crouch() {
+    const a = this.boss.arena, q = World.aim(); this.fromX = this.cx0;
+    this.landX = clamp(q ? q.cx : this.cx0 + this.dir * HOUND_RANGE, a.x0 + 30, a.x1 - 30);
+    this.dir = sign(this.landX - this.cx0) || this.dir; this.go('crouch'); sfx('warn');
+  }
+  land() {
+    this.air = 0; this.cx0 = this.landX; this.go('land'); sfx('boom'); World.shake(8, .25);
+    Particles.burst(this.landX, this.gy, 22, { color: VIO, glow: true, max: 300, g: 300 });
+    Particles.burst(this.landX, this.gy - 4, 10, { color: '#d9d6e8', max: 200, g: 200 });
+  }
+  update(dt) {
+    super.update(dt);
+    const b = this.boss, a = b.arena, i = this.i; this.mt += dt;
+    if (b.down || this.t > 14) { this.dead = true; return; }
+    const p = World.player;
+    switch (this.mode) {
+      case 'tele':
+        this.predict();
+        if (this.mt >= this.tele) { this.go('run'); sfx('boom'); World.shake(3, .12); }
+        break;
+      case 'run':
+        this.predict(); this.cx0 += this.dir * this.sp * dt;
+        if (Math.random() < .7) Particles.add({ x: this.cx0 - this.dir * 50, y: this.gy - rand(6, 50), vx: -this.dir * 60, vy: -rand(10, 50), life: .35, size: 3, color: VIO, glow: true });
+        if ((this.takeX - this.cx0) * this.dir <= 0) this.crouch();
+        else if ((this.dir > 0 && this.cx0 > a.x1 + 140) || (this.dir < 0 && this.cx0 < a.x0 - 140)) this.dead = true;
+        break;
+      case 'crouch':
+        if (this.mt >= HOUND_CROUCH[i]) { this.go('fly'); sfx('wind'); }
+        break;
+      case 'fly': {
+        const k = clamp(this.mt / HOUND_FLY[i], 0, 1);
+        this.cx0 = lerp(this.fromX, this.landX, k); this.air = HOUND_APEX[i] * 4 * k * (1 - k);
+        if (k >= 1) this.land();
+        break;
+      }
+      case 'land':
+        if (!this.hit && p && overlap({ x: this.landX - HOUND_HALF, y: this.gy - HOUND_HIGH, w: HOUND_HALF * 2, h: HOUND_HIGH }, p)) { if (p.damage(2, this)) this.hit = true; }
+        if (this.mt >= HOUND_ACTIVE) this.go('stun');
+        break;
+      case 'stun':
+        if (Math.random() < dt * 14) Particles.add({ x: this.cx0 + rand(-40, 40), y: this.gy - rand(10, 40), vx: rand(-20, 20), vy: -rand(20, 60), life: .5, size: 3, color: '#d9d6e8' });
+        if (this.mt >= HOUND_STUN[i]) this.go('leave');
+        break;
+      case 'leave':
+        this.fade = clamp(1 - this.mt / .35, 0, 1);
+        if (this.mt >= .35) { this.dead = true; Particles.burst(this.cx0, this.gy - 30, 14, { color: VIO, glow: true, max: 220 }); }
+        break;
+    }
+    this.x = this.cx0 - 60; this.y = this.gy - 52 - this.air;
+  }
+  // 착지 직전까지의 진행도 (웅크림 시작 0 → 착지 1)
+  get pr() { const i = this.i, tot = HOUND_CROUCH[i] + HOUND_FLY[i]; return clamp((this.mode === 'crouch' ? this.mt : this.mode === 'fly' ? HOUND_CROUCH[i] + this.mt : tot) / tot, 0, 1); }
+  get md() { return this.mode === 'tele' && this.t >= this.tele ? 'run' : this.mode; }
+  draw(c) {
+    const gy = this.gy, a = this.boss.arena, md = this.md, i = this.i;
+    if (md === 'tele' || md === 'run') {
+      const k = md === 'tele' ? clamp(this.mt / this.tele, 0, 1) : 1, ex = this.side < 0 ? a.x0 + 50 : a.x1 - 50, x0 = md === 'tele' ? ex : this.cx0, x1 = this.takeX, lo = Math.min(x0, x1), hi = Math.max(x0, x1);
+      c.save(); c.fillStyle = `rgba(143,125,255,${.05 + .12 * k})`; c.fillRect(lo, gy - 40, hi - lo, 40);
+      c.strokeStyle = `rgba(255,77,106,${.4 + .5 * k})`; c.lineWidth = 2; c.setLineDash([14, 10]); c.beginPath(); c.moveTo(x0, gy - 6); c.lineTo(x1, gy - 6); c.stroke(); c.setLineDash([]);
+      if (md === 'tele') {
+        c.fillStyle = `rgba(255,214,224,${.6 + .4 * Math.sin(G.t * 16)})`; const d = this.dir;
+        c.beginPath(); c.moveTo(ex + d * 30, gy - 72); c.lineTo(ex - d * 8, gy - 88); c.lineTo(ex - d * 8, gy - 56); c.closePath(); c.fill();
+      }
+      // 점프 지점: 바닥 고리 + 위로 솟는 화살
+      const t = 1 + .08 * Math.sin(G.t * 10);
+      c.strokeStyle = `rgba(255,214,120,${.5 + .4 * k})`; c.lineWidth = 2.2; ell(c, x1, gy - 3, 30 * t, 7); c.stroke();
+      c.fillStyle = `rgba(255,214,120,${.35 + .4 * k})`; c.beginPath(); c.moveTo(x1, gy - 62); c.lineTo(x1 + 12, gy - 40); c.lineTo(x1 + 5, gy - 40); c.lineTo(x1 + 5, gy - 20); c.lineTo(x1 - 5, gy - 20); c.lineTo(x1 - 5, gy - 40); c.lineTo(x1 - 12, gy - 40); c.closePath(); c.fill();
+      c.restore();
+    }
+    if (md === 'crouch' || md === 'fly' || md === 'land' || md === 'stun') this.drawZone(c, md);
+    const O = md === 'crouch' ? { ph: 1.3, sq: clamp(this.mt / .2, 0, 1), jaw: .15 }
+      : md === 'fly' ? { ph: 1.9, rot: lerp(-.5, .6, clamp(this.mt / HOUND_FLY[i], 0, 1)), lift: this.air, jaw: .25 }
+      : md === 'land' ? { ph: 2.4, sq: 1, jaw: .3 }
+      : md === 'stun' ? { ph: 2.4, sq: .9 + .1 * Math.sin(this.t * 9), jaw: .3 + .08 * Math.sin(this.t * 7) }
+      : {};
+    if (md === 'tele') return;
+    c.save(); c.globalAlpha = this.fade;
+    if (md === 'fly') { c.fillStyle = 'rgba(20,10,50,.5)'; ell(c, this.cx0, gy - 2, 54 - this.air * .12, 8); c.fill(); }
+    drawHound(c, this.cx0, gy, this.dir, this.t, O);
+    c.restore();
+  }
+  // 착지 범위 · 도약 궤적 · 정점 · 충격 높이
+  drawZone(c, md) {
+    const gy = this.gy, x = this.landX, H = HOUND_HALF, pr = this.pr, i = this.i, ap = HOUND_APEX[i];
+    c.save();
+    if (md === 'crouch' || md === 'fly') {
+      // 궤적 (점선) + 정점 표시
+      c.strokeStyle = 'rgba(190,175,255,.65)'; c.lineWidth = 2; c.setLineDash([6, 8]); c.beginPath();
+      for (let n = 0; n <= 16; n++) { const k = n / 16, px = lerp(this.fromX, x, k), py = gy - 30 - ap * 4 * k * (1 - k); n ? c.lineTo(px, py) : c.moveTo(px, py); }
+      c.stroke(); c.setLineDash([]);
+      const mx = (this.fromX + x) / 2, my = gy - 30 - ap;
+      c.fillStyle = '#d9d6e8'; c.strokeStyle = NAVY_D; c.lineWidth = 1.5; c.beginPath(); c.arc(mx, my, 5, 0, 6.2832); c.fill(); c.stroke();
+      // 착지 범위: 바닥 타원 + 차오르는 안쪽 + 충격이 닿는 높이(점선)
+      c.fillStyle = `rgba(255,77,106,${.1 + .12 * pr})`; ell(c, x, gy - 3, H, 13); c.fill();
+      c.fillStyle = `rgba(255,77,106,${.25 + .3 * pr})`; ell(c, x, gy - 3, H * pr, 13 * pr); c.fill();
+      c.strokeStyle = `rgba(255,120,140,${.6 + .35 * pr})`; c.lineWidth = 2.2; ell(c, x, gy - 3, H, 13); c.stroke();
+      c.strokeStyle = 'rgba(255,120,140,.5)'; c.lineWidth = 1.4; c.setLineDash([5, 6]); c.beginPath(); c.moveTo(x - H, gy - HOUND_HIGH); c.lineTo(x + H, gy - HOUND_HIGH); c.moveTo(x - H, gy); c.lineTo(x - H, gy - HOUND_HIGH); c.moveTo(x + H, gy); c.lineTo(x + H, gy - HOUND_HIGH); c.stroke(); c.setLineDash([]);
+    } else if (md === 'land') {
+      const k = clamp(this.mt / HOUND_ACTIVE, 0, 1);
+      c.fillStyle = `rgba(255,150,170,${.55 * (1 - k * .5)})`; ell(c, x, gy - 3, H * (.6 + .4 * k), 14); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 2.5; ell(c, x, gy - 3, H * (.7 + .3 * k), 15); c.stroke();
+    } else {
+      const k = clamp(this.mt / HOUND_STUN[i], 0, 1);
+      c.strokeStyle = `rgba(255,214,120,${.7 * (1 - k)})`; c.lineWidth = 2; ell(c, x, gy - 3, 60 + 20 * Math.sin(this.t * 6), 10); c.stroke();
+    }
+    c.restore();
+  }
+  // 글자는 맨 위(HUD 단계, 월드 좌표)에서 그린다
+  drawTop(c) {
+    const md = this.md, gy = this.gy, txt = (s, x, y, fill, size = 15) => { c.lineWidth = 5; c.font = font(size, true); c.strokeText(s, x, y); c.fillStyle = fill; c.fillText(s, x, y); };
+    c.save(); c.textAlign = 'center'; c.strokeStyle = NAVY_D;
+    if (md === 'tele') txt('케르베로스 — 달려온다!', clamp(this.takeX, 200, 1400), gy - 100, '#ffd6e0');
+    if (md === 'tele' || md === 'run') txt('점프 지점 — 여기서 덮친다', this.takeX, gy - 74, '#ffe9a8', 13);
+    if (md === 'crouch' || md === 'fly') {
+      txt('착지 충격!', this.landX, gy - 92, '#ffb0bc', 17);
+      txt('범위 밖으로 · 착지 직전 대시 · 착지 순간 점프', this.landX, gy - 72, '#ffe9a8', 12);
+      txt('정점', (this.fromX + this.landX) / 2, gy - 30 - HOUND_APEX[this.i] - 14, '#e8e4ff', 11);
+    }
+    if (md === 'stun') txt('빈틈! 지금 공격', this.cx0, gy - 78, '#9dffb8', 16);
     c.restore();
   }
 }
@@ -566,7 +712,7 @@ class Oculus extends Enemy {
     this.lanceQ = []; this.wait = null; this.sightT = 0; this.exposedSaid = false; this.shieldTold = false; this.alerts = []; this.rerunPath = null; this.lastShown = 0;
     this.veil = 1; this.revealT = 0; // 어둠의 투구: 0 = 완전히 안 보임
     this.dazeCD = 0; this.dazeSaid = false; this.nullT = 0; // 빈사 재발동 대기 · 안내 대사 (새 보스 인스턴스마다 초기화)
-    this.hackTold = false; this.coins = []; this.coinN = 0; this.coinT = COIN_FIRST; this.coinTold = false;
+    this.hackTold = false; this.hackTimeTold = false; this.coins = []; this.coinN = 0; this.coinT = COIN_FIRST; this.coinTold = false;
   }
   // 안 보일 때의 말풍선은 위치를 드러내지 않게 화면 위쪽 고정
   bubblePos() { return this.unseen ? { x: World.cam.x + W / 2, y: World.cam.y + 220 } : { x: this.cx, y: this.y - 34 }; }
@@ -616,12 +762,13 @@ class Oculus extends Enemy {
     if (!left) { UI.flash('#ffd27a', .2); sfx('clear'); if (daze) this.startDaze(); }
     else if (!this.hackTold && this.active) { this.hackTold = true; UI.bubble(World.teus, '부서진 카메라 밑에서 F! 우리 편으로 만들자!', 3); }
   }
-  // 해킹: 아군 카메라는 한 번에 1대. 이전 것은 부서진 상태로 돌아가 보스가 다시 복구한다
+  // 해킹: 아군 카메라는 한 번에 1대, HACK_SEC 초 동안만. 이전 것은 부서진 상태로 돌아가 보스가 다시 복구한다
   hack(e) {
-    for (const o of this.eyes) if (o.ally) { o.ally = false; o.respawnT = this.phase2 ? EYE_REPAIR_P2 : EYE_REPAIR_P1; }
-    e.ally = true; e.allyK = 0;
+    for (const o of this.eyes) o.release(false);
+    e.ally = true; e.allyK = 0; e.allyT = HACK_SEC;
     sfx('beep'); Particles.burst(e.cx, e.cy, 22, { color: ALLY, glow: true, max: 280 });
     this.alerts.push({ x: e.cx, y: e.cy - 26, t: 0, text: '해킹 성공!', col: ALLY });
+    if (!this.hackTimeTold) { this.hackTimeTold = true; UI.bubble(World.teus, `해킹은 ${HACK_SEC}초만 가! 끝나면 카메라가 다시 부서진 채로 돌아가.`, 3); }
   }
   // 동전 3개를 무작위 자리(바닥 · 점프 높이 · 비계 위)에 흩뿌린다. 서로, 그리고 프로메와 떨어뜨린다
   spawnCoins() {
@@ -711,10 +858,10 @@ class Oculus extends Enemy {
     if (!this.lowSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowSaid = true; UI.bubble(this, '…이 장면은, 내 각본에 없었다.', 3); }
   }
   clearMinions() {
-    for (const e of this.eyes) e.dead = true;
+    for (const e of this.eyes) { e.release(false); e.dead = true; }
     for (const d of this.decoys) d.dead = true;
     this.eyes = []; this.decoys = []; this.lanceQ = []; this.rec = []; this.alerts = [];
-    for (const e of World.ents) if (e instanceof ShadowLance || e instanceof GhostStrike || e instanceof CerberusWave || e instanceof StyxZone || e instanceof CharonCoin) e.dead = true;
+    for (const e of World.ents) if (e instanceof ShadowLance || e instanceof GhostStrike || e instanceof CerberusLeap || e instanceof StyxZone || e instanceof CharonCoin) e.dead = true;
     this.coins = []; if (World.player) { World.player.ferryT = 0; World.player.styxT = 0; }
   }
   die() {
@@ -860,8 +1007,9 @@ class Oculus extends Enemy {
       // --- 케르베로스 ---
       case 'houndCall':
         this.vx = 0; this.charge = true; this.facePlayer();
-        if (this.st > .4 && !this.spawnedG) { this.spawnedG = true; const side = World.aim().cx < (a.x0 + a.x1) / 2 ? 1 : -1; this.wait = World.add(new CerberusWave(this, side)); UI.bubble(this, '케르베로스.', 1.2); }
-        if (this.spawnedG && (!this.wait || this.wait.dead || this.st > 6)) { this.spawnedG = false; this.recover(.7); }
+        if (this.st > .4 && !this.spawnedG) { this.spawnedG = true; const side = World.aim().cx < (a.x0 + a.x1) / 2 ? 1 : -1; this.wait = World.add(new CerberusLeap(this, side)); UI.bubble(this, '케르베로스.', 1.2); }
+        // 사냥개가 착지 뒤 쓰러져 있는 동안(빈틈)에도 새 공격은 없다. 사냥개가 사라지면 곧바로 recover
+        if (this.spawnedG && (!this.wait || this.wait.dead || this.st > 10)) { this.spawnedG = false; this.recover(.7); }
         break;
       // --- 스틱스 강: 카메라 불빛이 닿는 바닥 ---
       case 'styxCall':
@@ -906,7 +1054,12 @@ class Oculus extends Enemy {
       for (const e of World.ents) {
         if (e instanceof ShadowLance) L.push({ x: e.gx, y: e.gy - 40, r: 90, a: .7 });
         else if (e instanceof GhostStrike && e.wait <= 0) L.push({ x: e.x + 12, y: e.y + 30, r: 80, a: .75 });
-        else if (e instanceof CerberusWave && e.t >= e.tele) L.push({ x: e.x + 60, y: e.y + 28, r: 100, a: .8 });
+        else if (e instanceof CerberusLeap) {
+          const md = e.md;
+          if (md === 'tele' || md === 'run') { L.push({ x: e.takeX, y: e.gy - 20, r: 90, a: .7 }); const fx = md === 'tele' ? (e.side < 0 ? a.x0 + 50 : a.x1 - 50) : e.cx0; for (let n = 0; n < 3; n++) L.push({ x: lerp(fx, e.takeX, n / 3), y: e.gy - 16, r: 80, a: .45 }); }
+          if (md === 'crouch' || md === 'fly') L.push({ x: e.landX, y: e.gy - 20, r: 130, a: .8 });
+          if (md !== 'tele') L.push({ x: e.cx0, y: e.gy - 30 - e.air, r: 100, a: .8 });
+        }
         else if (e instanceof StyxZone) L.push({ x: e.gx, y: e.gy - 10, r: 110, a: .55 });
         else if (e instanceof CharonCoin) L.push({ x: e.cx, y: e.cy, r: 48, a: .8 });
       }
@@ -916,27 +1069,13 @@ class Oculus extends Enemy {
   get dimRim() { return World.dark > .5 && this.state !== 'blackout'; } // blackout 은 숨는 패턴이라 보강하지 않는다
   tryHit(box, dmg) { const p = World.player; if (!this.hitDone && p && overlap(box, p)) { if (p.damage(dmg, this)) this.hitDone = true; } }
 
-  draw(c) {
-    const p = World.player, cam = World.cam, K = this.known, w = this.watch;
-    // 관측도 링 (프로메 위) + 마지막 관측 위치(?)
-    if (p && this.active && !this.down) {
-      const r = 32 - 6 * w, hot = w > .7;
-      c.save(); c.globalAlpha = w > .02 ? .35 + .6 * w : 0; c.strokeStyle = hot ? '#ff4d6a' : w > .3 ? '#ffb347' : '#a99bff'; c.lineWidth = 2.5; c.shadowColor = c.strokeStyle; c.shadowBlur = 8;
-      c.beginPath(); c.arc(p.cx, p.cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * w); c.stroke(); c.restore();
-      if (this.aliveN > 0 && w < .25 && Math.hypot(K.x - p.cx, K.y - p.cy) > 40) {
-        c.save(); c.globalAlpha = .55 + .25 * Math.sin(G.t * 6); c.strokeStyle = '#c9c3ff'; c.lineWidth = 2; c.setLineDash([5, 6]); c.beginPath(); c.arc(K.x, K.y, 20, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
-        c.fillStyle = '#e8e4ff'; c.font = font(18, true); c.textAlign = 'center'; c.fillText('?', K.x, K.y + 6);
-        c.font = font(11, true); c.fillText('마지막 관측', cam ? clamp(K.x, cam.x + 40, cam.x + W - 40) : K.x, K.y - 26); c.restore(); // 글자만 화면 안으로
-      }
-      // 재방송 예고선 (보스가 충전 중)
-      if (this.state === 'rerunCharge' && this.rerunPath && !this.spawnedG) {
-        c.save(); c.strokeStyle = 'rgba(143,125,255,.5)'; c.lineWidth = 2; c.setLineDash([4, 8]); c.beginPath();
-        this.rerunPath.forEach((pt, i) => { i ? c.lineTo(pt.x, pt.f - 4) : c.moveTo(pt.x, pt.f - 4); }); c.stroke(); c.restore();
-      }
-    }
-    // 화면 상단 관측도 바 (보스 체력 바 아래)
-    if (this.active && !this.down && cam) {
-      const bw = 300, bx = cam.x + W / 2 - bw / 2, by = cam.y + 74;
+  // ----- 맨 위 단계: World.drawHUD 직후에 그린다 (배경 · 어둠 · 앞 지지대 · 케이블 · 엔티티보다 항상 위) -----
+  // 관측도 바 · 카론의 동전 · 해킹 남은 시간은 화면 좌표, 알림 · 라벨 · '마지막 관측' 표시는 월드 좌표
+  drawTop(c) {
+    const cam = World.cam, p = World.player, w = this.watch, K = this.known;
+    if (!cam) return;
+    if (this.active && !this.down) {
+      const bw = 300, bx = W / 2 - bw / 2, by = 74;
       c.save(); c.fillStyle = 'rgba(0,0,0,.5)'; rrect(c, bx - 8, by - 16, bw + 16, 34, 8); c.fill();
       c.font = font(12, true); c.textAlign = 'left'; c.fillStyle = '#d9d6e8';
       c.fillText(this.aliveN > 0 ? `감시 방벽 · 카메라 ${this.aliveN}대 (받는 피해 ×${this.gate.toFixed(2)})` : this.state === 'faint' ? `빈사! (받는 피해 ×${DAZE_MUL})` : '노출! (받는 피해 ×1.3)', bx, by - 3);
@@ -944,21 +1083,56 @@ class Oculus extends Enemy {
       c.fillStyle = w > .7 ? '#ff4d6a' : w > .3 ? '#ffb347' : '#a99bff'; rrect(c, bx, by + 3, Math.max(8, bw * w), 8, 4); c.fill();
       c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(bx + bw * .25, by + 1); c.lineTo(bx + bw * .25, by + 13); c.stroke();
       c.fillStyle = '#d9d6e8'; c.font = font(10); c.textAlign = 'right'; c.fillText('관측도', bx + bw, by - 3); c.restore();
-      // 카론의 동전: 모은 수 / 효과 남은 시간
+      // 보조 줄: 카론의 동전(모은 수 / 효과 남은 시간) · 해킹 남은 시간. 있는 것만 위에서부터 쌓는다
+      let cy = by + 34;
       const ferry = p ? p.ferryT || 0 : 0;
       if (ferry > 0 || this.coins.some(k => !k.dead)) {
-        const cy = by + 34;
         c.save(); c.fillStyle = 'rgba(0,0,0,.5)'; rrect(c, bx + 66, cy - 12, 168, 24, 8); c.fill(); c.font = font(12, true); c.textAlign = 'left'; c.fillStyle = '#ffe9a8';
         if (ferry > 0) { c.textAlign = 'center'; c.fillText(`뱃삯 — 가속 ${Math.ceil(ferry)}초`, bx + bw / 2, cy + 4); }
         else {
           c.fillText('카론의 동전', bx + 76, cy + 4);
           for (let i = 0; i < COIN_NEED; i++) { ell(c, bx + 172 + i * 20, cy, 7, 7); c.fillStyle = i < this.coinN ? '#ffd65a' : '#3a3350'; c.fill(); c.strokeStyle = '#c9962c'; c.lineWidth = 1.5; c.stroke(); }
         }
+        c.restore(); cy += 28;
+      }
+      const ally = this.eyes.find(e => e.ally && !e.dead);
+      if (ally) {
+        const k = clamp(ally.allyT / HACK_SEC, 0, 1), warn = ally.allyT < 2.5 && Math.sin(G.t * 16) > 0;
+        c.save(); c.fillStyle = 'rgba(0,0,0,.5)'; rrect(c, bx + 40, cy - 12, 220, 24, 8); c.fill();
+        c.fillStyle = 'rgba(20,50,60,.9)'; rrect(c, bx + 48, cy + 2, 204, 6, 3); c.fill();
+        c.fillStyle = warn ? '#ff8a93' : ALLY; rrect(c, bx + 48, cy + 2, Math.max(4, 204 * k), 6, 3); c.fill();
+        c.font = font(12, true); c.textAlign = 'center'; c.fillStyle = warn ? '#ffd0d4' : '#d5fbff'; c.fillText(`해킹 유지 ${Math.max(0, ally.allyT).toFixed(1)}초`, bx + bw / 2, cy - 1);
         c.restore();
       }
     }
+    c.save(); c.translate(-cam.x, -cam.y);
+    // 마지막 관측 위치(?)
+    if (p && this.active && !this.down && this.aliveN > 0 && w < .25 && Math.hypot(K.x - p.cx, K.y - p.cy) > 40) {
+      c.save(); c.globalAlpha = .55 + .25 * Math.sin(G.t * 6); c.strokeStyle = '#c9c3ff'; c.lineWidth = 2; c.setLineDash([5, 6]); c.beginPath(); c.arc(K.x, K.y, 20, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#e8e4ff'; c.font = font(18, true); c.textAlign = 'center'; c.fillText('?', K.x, K.y + 6);
+      c.font = font(11, true); c.fillText('마지막 관측', clamp(K.x, cam.x + 40, cam.x + W - 40), K.y - 26); c.restore(); // 글자만 화면 안으로
+    }
+    // 개별 엔티티 라벨 (해킹 · 케르베로스 · 재방송)
+    for (const e of World.ents) if (e !== this && e.drawTop && !e.dead) e.drawTop(c);
     // 알림 글자
     for (const al of this.alerts) { const k = al.t / 1.4; c.save(); c.globalAlpha = 1 - k; c.fillStyle = al.col; c.strokeStyle = '#05060f'; c.lineWidth = 4; c.font = font(18, true); c.textAlign = 'center'; c.strokeText(al.text, al.x, al.y - 40 * k); c.fillText(al.text, al.x, al.y - 40 * k); c.restore(); }
+    c.restore();
+  }
+
+  draw(c) {
+    const p = World.player, w = this.watch;
+    // 관측도 링 (프로메 위) + 마지막 관측 위치(?)
+    if (p && this.active && !this.down) {
+      const r = 32 - 6 * w, hot = w > .7;
+      c.save(); c.globalAlpha = w > .02 ? .35 + .6 * w : 0; c.strokeStyle = hot ? '#ff4d6a' : w > .3 ? '#ffb347' : '#a99bff'; c.lineWidth = 2.5; c.shadowColor = c.strokeStyle; c.shadowBlur = 8;
+      c.beginPath(); c.arc(p.cx, p.cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * w); c.stroke(); c.restore();
+      // 재방송 예고선 (보스가 충전 중)
+      if (this.state === 'rerunCharge' && this.rerunPath && !this.spawnedG) {
+        c.save(); c.strokeStyle = 'rgba(143,125,255,.5)'; c.lineWidth = 2; c.setLineDash([4, 8]); c.beginPath();
+        this.rerunPath.forEach((pt, i) => { i ? c.lineTo(pt.x, pt.f - 4) : c.moveTo(pt.x, pt.f - 4); }); c.stroke(); c.restore();
+      }
+    }
+    // 관측도 바 · 동전 · 알림 글자 · 해킹 시간은 drawTop (HUD 단계, 맨 위)에서 그린다
     // 감시 방벽 (카메라가 살아 있는 동안)
     const shown = this.alpha * this.veil;
     if (this.active && !this.down && this.aliveN > 0 && shown > .01 && this.alpha > .3) {
@@ -989,6 +1163,10 @@ class Oculus extends Enemy {
     else drawOculus(c, this.cx, this.feet, this.face, st);
   }
 }
+
+// ----- UI 맨 위 그리기: World.draw 는 배경 → 엔티티 → 앞 지지대 → 비네트 → 어둠 → HUD 순이라, 보스 draw 안에서 그린 글자는 어둠·지지대·케이블에 가려진다 -----
+const drawHUD0 = World.drawHUD;
+World.drawHUD = function (c) { drawHUD0.call(this, c); if (this.boss instanceof Oculus) this.boss.drawTop(c); };
 
 // ----- 안 보이는 대상은 플레이어 쪽 표시(저격 조준 원 · 낙뢰)도 숨긴다. 그리는 동안만 적용, 판정에는 영향 없음 -----
 const drawSight0 = Player.prototype.drawSight;
@@ -1130,6 +1308,6 @@ BOSSES.oculus = {
 SPK.oculus = { name: '오큘러스', color: '#9ea2ff', head: (c) => { c.save(); c.translate(0, 84.6); c.scale(.85, .85); drawOculus(c, 0, 0, 1, { t: G.t }); c.restore(); } };
 
 // QA 전용: 렌더링 검증용 노출 (게임에서는 정의되지 않는다)
-if (typeof __GFX !== 'undefined') globalThis.__oculusGfx = { drawOculus, lens, ShadowLance, OculusEye, OculusDecoy, CerberusWave, StyxZone, GhostStrike, CharonCoin };
+if (typeof __GFX !== 'undefined') globalThis.__oculusGfx = { drawOculus, lens, ShadowLance, OculusEye, OculusDecoy, CerberusLeap, CerberusWave: CerberusLeap, drawHound, StyxZone, GhostStrike, CharonCoin };
 
 })();
