@@ -5,7 +5,7 @@
 // 규칙: 공용 스케줄러가 한 번에 하나만 실행한다 (보스 상태 'zg' 동안 기존 공격은 멈춘다). 타이머는 모두 update(dt) 의 dt.
 //       오브젝트는 World.ents 에 넣지 않고 기믹 상태(cur) 또는 boss.zgc.p 에 둔다.
 const ZEUS = (() => {
-  const ZG = { chains: true, bull: true, goldrain: true, swan: true, jar: true, scales: true, mirage: true, gale: true, seals: true, livefloor: true, eaglehunt: true, stakes: true };
+  const ZG = { chains: true, bull: true, goldrain: true, swan: true, jar: true, scales: true, mirage: true, gale: true, seals: true, livefloor: true, stakes: true };
   let review = false;
   const zq = typeof location !== 'undefined' && /[?&]zg=([^&#]*)/.exec(location.search || '');
   if (zq) { const want = zq[1].split(/,|%2C/i); for (const k in ZG) ZG[k] = want.includes(k); review = want[0] !== 'off'; }
@@ -632,37 +632,6 @@ const ZEUS = (() => {
   };
   // [ZG:livefloor] 끝
 
-  // [ZG:eaglehunt] 시작
-  // 독수리 격추 (상시 규칙): 번개 독수리를 맞혀 떨어뜨리면 에너지 -1. down 초 뒤 부활.
-  const HUNT = { need: 2, down: 7 };
-  GIM.eaglehunt = {
-    name: '독수리 격추', tip: '번개 독수리를 S 한 발(또는 두 번 타격)로 떨어뜨리면 에너지 -1. 잠시 뒤 부활해요', stages: [3], passive: true,
-    update(b, dt) {
-      if (!b.eagles.length) return;
-      if (b.state === 'fly') say(b, 'eaglehunt');
-      for (const e of b.eagles) {
-        if (e.state === 'zgdown') {
-          e.zgT += dt; e.zgVy = Math.min(900, e.zgVy + 1600 * dt); e.y = Math.min(b.gy - 18, e.y + e.zgVy * dt);
-          if (e.zgT >= HUNT.down) { e.state = 'enter'; e.t = 0; e.a = 0; e.y = -90; e.zT = EZAP.cd; e.zgPw = 0; }
-          continue;
-        }
-        if (e.state === 'away' || e.state === 'enter') { e.zgPw = 0; continue; }
-        const pw = hits({ x: e.x - 28, y: e.y - 18, w: 56, h: 36 }, e);
-        if (!pw) continue;
-        e.zgPw = (e.zgPw || 0) + pw; sfx('hit'); puff(e.x, e.y, 8, BOLT, 220);
-        if (e.zgPw >= HUNT.need) { e.state = 'zgdown'; e.zgT = 0; e.zgVy = -180; e.charge = 0; e.burst = 0; e.hit = false; World.shake(4, .15); puff(e.x, e.y, 18, '#ffe08a', 320); energy(b, 1); }
-      }
-    },
-    draw(b, s, c, t) {
-      for (const e of b.eagles) {
-        if (e.state !== 'zgdown') continue;
-        for (let i = 0; i < 3; i++) { const an = t * 5 + i * 2.1; if (cup) spark(c, e.x + Math.cos(an) * 20, e.y - 24 + Math.sin(an) * 6, 4.5, '#ffe08a', 4); else disc(c, e.x + Math.cos(an) * 20, e.y - 24 + Math.sin(an) * 6, 3, '#ffe08a'); }
-        textOut(c, '격추!', e.x, e.y - 38, '#ffe08a', 13);
-      }
-    },
-  };
-  // [ZG:eaglehunt] 끝
-
   // [ZG:stakes] 시작
   // 전도 말뚝 (상시 규칙): 빗나간 번개창이 바닥에 life 초 남는다. 뒤에 서면 다음 창을 한 번 막아 준다.
   const STAKE = { life: 3, h: 100, max: 3 };
@@ -704,7 +673,7 @@ const ZEUS = (() => {
     if (!b.active || b.down || !p || p.downed || b.ringPending != null || b.ring2 || !b.hazardsIdle()) return false;
     if (st === 1) return b.state === 'p1wait' && !b.towerWin;
     if (st === 2) return b.state === 'gap' && !b.aegis.on && !b.thrust && b.hp > b.maxHp * .3;
-    return b.state === 'fly' && !b.zb.length && b.eagles.every(e => ['orbit', 'enter', 'rise', 'zgdown'].includes(e.state) && e.charge <= 0 && e.burst <= 0);
+    return b.state === 'fly' && !b.zb.length && b.eagles.every(e => ['orbit', 'enter', 'rise'].includes(e.state) && e.charge <= 0 && e.burst <= 0);
   }
   function restore(b) {
     b.zHide = false; b.hittable = true; b.cast = false;
@@ -732,7 +701,6 @@ const ZEUS = (() => {
     const s = b.zgc; if (!s) return;
     if (s.cur) restore(b);
     s.cur = null; s.p = {}; s.fx = []; s.cd = review ? SCHED.reviewFirst : SCHED.first;
-    for (const e of b.eagles) if (e.state === 'zgdown') { e.state = 'away'; e.t = 0; }
   }
   P.zgTry = function () {
     const s = stateOf(this);
@@ -791,5 +759,5 @@ const ZEUS = (() => {
     const _st = P.setState;
     P.setState = function (v) { if (v === 'p1wait' && !this.zgIntro) { this.zgIntro = true; UI.toast('기믹 검토 모드: ' + names(), 'Shift + H 로 보스 체력 50%(2단계), 한 번 더 25%(3단계)'); } _st.call(this, v); };
   }
-  return { ZG, GIM, SCHED, CHAIN, BULL, RAIN, SWAN, JAR, SCALE, MIRAGE, GALE, SEALS, FLOOR, HUNT, STAKE, begin, finish, abort, hits, stateOf, off() { for (const k in ZG) ZG[k] = false; } };
+  return { ZG, GIM, SCHED, CHAIN, BULL, RAIN, SWAN, JAR, SCALE, MIRAGE, GALE, SEALS, FLOOR, STAKE, begin, finish, abort, hits, stateOf, off() { for (const k in ZG) ZG[k] = false; } };
 })();

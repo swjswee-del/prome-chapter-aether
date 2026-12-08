@@ -133,13 +133,24 @@ const BossSelectScene = {
 
 // ----- 전투 전 모듈 선택 -----
 const ModuleSelectScene = {
-  start(def) { G.scene = this; this.def = def; this.t = 0; this.m = { t: 1, sel: 0, tab: 0, scroll: 0, k: 1, closing: false, msg: '', msgT: 0 }; this.leaving = 0; },
+  start(def) { G.scene = this; this.def = def; this.t = 0; this.m = { t: 1, sel: 0, tab: 0, scroll: 0, k: 1, closing: false, msg: '', msgT: 0 }; this.leaving = 0; this.ask = null; },
+  askRect(i) { return { x: W / 2 - 230 + i * 240, y: 466, w: 220, h: 52 }; }, // 확인 창 버튼: 0 다시 고르기, 1 전투 시작
+  updateAsk(dt) {
+    const a = this.ask, m = Input.mouse; a.t += dt;
+    if (a.t < .15) return;
+    if (Input.hit('left') || Input.hit('right')) { a.yes = !a.yes; sfx('hover'); }
+    let go = Input.pressed['Enter'] || Input.pressed['Space'] || Input.pressed['KeyF'];
+    for (let i = 0; i < 2; i++) if (inRect(m, this.askRect(i))) { if (m.moved) a.yes = i === 1; if (m.click) { a.yes = i === 1; go = true; } }
+    if (Input.hit('back') || (go && !a.yes)) { this.ask = null; sfx('close'); }
+    else if (go) { this.ask = null; sfx('confirm'); this.leaving = .001; }
+  },
   update(dt) {
     this.t += dt; const m = this.m; m.t += dt; m.msgT -= dt;
     if (this.leaving) { this.leaving += dt; if (this.leaving > .5) { this.leaving = 0; BossRush.fight(this.def); } return; }
     if (this.t < .25) return;
+    if (this.ask) return this.updateAsk(dt);
     UI.modInput(m, Input.hit('interact'), true);
-    if (Input.pressed['Enter'] || Input.pressed['Space']) { sfx('confirm'); this.leaving = .001; }
+    if (Input.pressed['Enter'] || Input.pressed['Space']) { sfx('open'); this.ask = { t: 0, yes: true }; return; }
     if (Input.hit('back')) { sfx('close'); BossSelectScene.start(); }
   },
   draw(c) {
@@ -154,6 +165,33 @@ const ModuleSelectScene = {
     c.fillStyle = d.color; c.font = font(17, true); c.fillText(`VS ${d.title}`, W / 2, H - 38);
     c.fillStyle = 'rgba(207,239,255,.75)'; c.font = font(14); c.fillText('← → 계열    ↑ ↓ · 휠 선택    [F] 장착 / 해제    [Enter] 전투 시작    [Esc] 보스 선택', W / 2, H - 14);
     c.textAlign = 'left';
+    if (this.ask) this.drawAsk(c);
     if (this.leaving) { c.globalAlpha = Math.min(1, this.leaving * 2); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
+  },
+  drawAsk(c) {
+    const d = this.def, x = W / 2 - 280, y = 160;
+    c.save(); c.globalAlpha = Math.min(1, this.ask.t * 8);
+    c.fillStyle = 'rgba(2,8,14,.78)'; c.fillRect(0, 0, W, H);
+    c.fillStyle = 'rgba(8,20,28,.98)'; rrect(c, x, y, 560, 400, 14); c.fill(); c.strokeStyle = d.color; c.lineWidth = 2; c.stroke();
+    c.textAlign = 'center';
+    c.fillStyle = '#fff'; c.font = font(24, true); c.fillText('이 구성으로 전투를 시작할까요?', W / 2, y + 46);
+    c.fillStyle = d.color; c.font = font(16, true); c.fillText(`VS ${d.title}`, W / 2, y + 76);
+    c.textAlign = 'left';
+    SLOTS.forEach((s, i) => {
+      const sy = y + 96 + i * 62, id = Mods.eq[s.key];
+      c.fillStyle = 'rgba(255,255,255,.05)'; rrect(c, x + 40, sy, 480, 52, 10); c.fill(); c.strokeStyle = s.color; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = s.color; c.font = font(14, true); c.fillText(s.name, x + 56, sy + 32);
+      if (id) { drawModIcon(c, x + 124, sy + 26, id, 14); c.fillStyle = '#fff'; fitText(c, MODULES[id].name, x + 150, sy + 32, 354, 17, true); }
+      else { c.fillStyle = 'rgba(255,255,255,.35)'; c.font = font(15); c.fillText('비어 있음', x + 150, sy + 32); }
+    });
+    c.textAlign = 'center';
+    ['모듈 다시 고르기', '전투 시작'].forEach((t, i) => {
+      const r = this.askRect(i), on = (i === 1) === this.ask.yes;
+      c.fillStyle = on ? 'rgba(95,243,255,.2)' : 'rgba(255,255,255,.05)'; rrect(c, r.x, r.y, r.w, r.h, 10); c.fill();
+      c.strokeStyle = on ? '#5ff3ff' : 'rgba(255,255,255,.2)'; c.lineWidth = on ? 2.5 : 1; c.stroke();
+      c.fillStyle = on ? '#fff' : '#9bb'; c.font = font(18, on); c.fillText(t, r.x + r.w / 2, r.y + 33);
+    });
+    c.fillStyle = 'rgba(207,239,255,.6)'; c.font = font(13); c.fillText('← → 선택    Enter 결정    Esc 닫기', W / 2, y + 384);
+    c.textAlign = 'left'; c.restore();
   },
 };

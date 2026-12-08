@@ -68,6 +68,21 @@ const BRAND_SEC = 6, BRAND_DMG = 3;                      // 낙인 지속(초) �
 // [MOD:overload] 시작
 const OVL_STAGE_SEC = .5, OVL_OVERHEAT_SEC = .6, OVL_DMG = [1, 3, 5], OVL_MOVE = .5;   // 단계당 충전 · 3단계 후 과열 · 단계별 피해 · 충전 중 이동 배율
 const OVL_MAX = OVL_STAGE_SEC * 2 + OVL_OVERHEAT_SEC;    // 충전 시작 후 이 시간이 되면 자동 발사 (1.6초)
+const OVL_COL = ['#5ff3ff', '#ffd23c', '#ff4d6d'];       // 1 · 2 · 3단계 색 (링 · 입자 · 탄)
+const OVL_STUN = 1.5, OVL_LASER_N = 2, OVL_LASER_DMG = 2; // 3단계: 본탄에 맞으면 기절(초) · 따로 나가는 유도 광선 수와 발당 피해
+// 기절 표시: 머리 위를 도는 별
+function drawStun(c, e, t) {
+  const x = e.cx, y = e.y - 16;
+  c.save(); c.fillStyle = '#ffe14d'; c.strokeStyle = '#1b1b3a'; c.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    const a = t * 6 + i * Math.PI * 2 / 3, sx = x + Math.cos(a) * 22, sy = y + Math.sin(a) * 7;
+    c.beginPath();
+    for (let k = 0; k < 10; k++) { const r = k % 2 ? 3 : 7, q = -Math.PI / 2 + k * Math.PI / 5; c.lineTo(sx + Math.cos(q) * r, sy + Math.sin(q) * r); }
+    c.closePath(); c.stroke(); c.fill();
+  }
+  c.font = font(15, true); c.textAlign = 'center'; c.lineWidth = 4; c.strokeText('기절!', x, y - 14); c.fillText('기절!', x, y - 14);
+  c.restore();
+}
 // [MOD:overload] 끝
 // [MOD:skydive] 시작
 const SKY_CD = 1.2, SKY_STUN = .35, SKY_R = 110;         // 재사용 · 착지 경직 · 충격파 반경
@@ -212,13 +227,18 @@ class Player extends Entity {
     if (!a.charging) return a.t >= a.dur;
     a.charge += dt;
     const st = Math.min(3, 1 + Math.floor(a.charge / OVL_STAGE_SEC));
-    if (st > a.stage) { a.stage = st; sfx(st === 3 ? 'warn' : 'ready'); World.add(new ModRing(this.cx + this.face * 62, this.y + 17, 40, st === 3 ? '#ff5d6c' : '#ffe08a', .3)); }
+    if (st > a.stage) { a.stage = st; sfx(st === 3 ? 'warn' : 'ready'); World.add(new ModRing(this.cx + this.face * 62, this.y + 17, 40 + st * 8, OVL_COL[st - 1], .3)); }
     return !Input.held('skill') || a.charge >= OVL_MAX;
+  }
+  // 3단계 발사: 본탄과 따로 게임 마스터 광선처럼 휘어 따라가는 광선 2발
+  fireOverloadLasers(x, y) {
+    const tg = this.redTargets(), fwd = this.face > 0 ? 0 : Math.PI;
+    for (let i = 0; i < OVL_LASER_N; i++) World.add(new RedLaser(x, y, fwd, fwd + (i / (OVL_LASER_N - 1) - .5) * REDBOLT.laserFan, tg.length ? tg[i % tg.length] : null, OVL_LASER_DMG));
   }
   // 총구 쪽 코어 충전 링 (단계별 색 · 3단계는 과열 경고로 깜박임)
   drawCharge(c) {
     const a = this.aim, x = this.cx + this.face * 62, y = this.y + 17, st = a.stage, hot = st === 3 && a.charge > OVL_STAGE_SEC * 2;
-    const col = st === 1 ? '#7ffcff' : st === 2 ? '#ffe08a' : (hot && Math.floor(this.t * 14) % 2 ? '#ffffff' : '#ff5d6c');
+    const col = hot && Math.floor(this.t * 14) % 2 ? '#ffffff' : OVL_COL[st - 1];
     const into = st === 3 ? clamp((a.charge - OVL_STAGE_SEC * 2) / OVL_OVERHEAT_SEC, 0, 1) : (a.charge % OVL_STAGE_SEC) / OVL_STAGE_SEC;
     c.save(); c.lineCap = 'round';
     c.globalAlpha = .9; c.fillStyle = col; c.beginPath(); c.arc(x, y, 3 + st * 2.2, 0, Math.PI * 2); c.fill();
@@ -516,7 +536,7 @@ class Player extends Entity {
     if (this.aim) {
       const a = this.aim; a.t += dt;
       const mx = this.cx + this.face * 62, my = this.y + 17;
-      if (Math.random() < .9) { const ang = rand(0, Math.PI * 2), r = rand(18, 34); Particles.add({ x: mx + Math.cos(ang) * r, y: my + Math.sin(ang) * r, vx: -Math.cos(ang) * r * 4, vy: -Math.sin(ang) * r * 4, life: .22, size: 3, color: '#9ff', glow: true }); }
+      if (Math.random() < .9) { const ang = rand(0, Math.PI * 2), r = rand(18, 34); Particles.add({ x: mx + Math.cos(ang) * r, y: my + Math.sin(ang) * r, vx: -Math.cos(ang) * r * 4, vy: -Math.sin(ang) * r * 4, life: .22, size: 3, color: a.stage ? OVL_COL[a.stage - 1] : '#9ff', glow: true }); }
       let fire = a.t >= a.dur;
       // [MOD:overload] 시작
       if (Mods.has('overload')) fire = this.overloadStep(a, ctl, dt);
@@ -525,7 +545,10 @@ class Player extends Entity {
         this.aim = null; this.skillCD = this.skillMax = .9 * this.cdMult(); this.shootT = .3; UI.flash('#dffcff', .12); this.knock = .12;
         this.vx = -this.face * 230; sfx('snipe'); World.shake(5, .12);
         World.add(new PlayerShot(mx, my, this.face, a.stage));
-        for (let i = 0; i < 10; i++) Particles.add({ x: mx, y: my, vx: this.face * rand(80, 300), vy: rand(-80, 80), life: .25, size: 3, color: '#dff', glow: true });
+        // [MOD:overload] 시작
+        if (a.stage === 3) this.fireOverloadLasers(mx, my);
+        // [MOD:overload] 끝
+        for (let i = 0; i < 10; i++) Particles.add({ x: mx, y: my, vx: this.face * rand(80, 300), vy: rand(-80, 80), life: .25, size: 3, color: a.stage ? OVL_COL[a.stage - 1] : '#dff', glow: true });
       }
     }
 
@@ -689,22 +712,27 @@ class PlayerShot extends Entity {
     for (const s of World.solids) if (overlap(this, s)) { this.dead = true; Particles.burst(this.cx, this.cy, 8, { color: '#5ff3ff', glow: true }); }
     for (const e of World.ents) {
       if (e.hittable && !e.dead && !this.hits.has(e) && overlap(this, e)) {
+        const h0 = e.hp;
         this.hits.add(e); e.hurt(Math.max(Mods.has('eclipse') ? 2 : 1, this.stage ? OVL_DMG[this.stage - 1] : 0) * World.player.dmgMult(), this, { kb: 120, shot: true });
+        // [MOD:overload] 3단계가 실제로 피해를 줬고 살아 있으면 기절
+        if (this.stage === 3 && e.hp < h0 && e.hp > 0 && !e.down && !e.dead) { e.koT = OVL_STUN; sfx('warn'); }
         World.player.onHit(e, 'shot');
         if (Mods.has('thunder')) World.add(new ThunderStrike(e));
         World.player.stat.pierce = Math.max(World.player.stat.pierce, this.hits.size);
-        Particles.burst(e.cx, e.cy, 6, { color: '#9ff', glow: true });
+        Particles.burst(e.cx, e.cy, this.stage === 3 ? 16 : 6, { color: this.stage ? OVL_COL[this.stage - 1] : '#9ff', glow: true });
       }
     }
-    Particles.add({ x: this.cx - this.dir * 10, y: this.cy + rand(-3, 3), vx: -this.dir * 40, life: .2, size: 5, color: 'rgba(95,243,255,.7)' });
+    Particles.add({ x: this.cx - this.dir * 10, y: this.cy + rand(-3, 3), vx: -this.dir * 40, life: .2, size: 5, color: this.stage ? OVL_COL[this.stage - 1] : 'rgba(95,243,255,.7)' });
   }
   draw(c) {
     const tail = Math.min(160, Math.abs(this.cx - this.x0));
-    c.save(); c.shadowColor = '#5ff3ff'; c.shadowBlur = 16;
+    const col = this.stage ? OVL_COL[this.stage - 1] : '#5ff3ff';
+    c.save(); c.shadowColor = col; c.shadowBlur = 16;
     const g = c.createLinearGradient(this.cx - this.dir * tail, 0, this.cx, 0);
-    g.addColorStop(0, 'rgba(95,243,255,0)'); g.addColorStop(1, 'rgba(200,255,255,.95)');
-    c.strokeStyle = g; c.lineWidth = 4; c.beginPath(); c.moveTo(this.cx - this.dir * tail, this.cy); c.lineTo(this.cx, this.cy); c.stroke();
-    c.fillStyle = this.stage === 2 ? '#ffe08a' : this.stage === 3 ? '#ff9aa4' : '#ffffff'; ell(c, this.cx, this.cy, 11 + (this.stage === 3 ? 5 : 0), 3.5 + (this.stage || 0)); c.fill();
+    g.addColorStop(0, col + '00'); g.addColorStop(1, col);
+    c.strokeStyle = g; c.lineWidth = 4 + (this.stage || 0) * 2; c.beginPath(); c.moveTo(this.cx - this.dir * tail, this.cy); c.lineTo(this.cx, this.cy); c.stroke();
+    c.fillStyle = col; ell(c, this.cx, this.cy, 11 + (this.stage || 0) * 4, 3.5 + (this.stage || 0) * 2); c.fill();
+    c.fillStyle = '#ffffff'; ell(c, this.cx, this.cy, 7 + (this.stage || 0) * 2, 2 + (this.stage || 0)); c.fill();
     c.restore();
   }
 }
@@ -992,7 +1020,7 @@ class RedQuake extends Entity {
 }
 // 추적 광선: 부채꼴로 퍼진 뒤 곡선을 그리며 적을 따라간다. 지형은 통과. 노리던 적이 사라지면 가장 가까운 적으로 바꾸고, 없으면 앞으로 직진
 class RedLaser extends Entity {
-  constructor(x, y, fwd, ang, target) { super(x - 6, y - 6, 12, 12); this.fwd = fwd; this.ang = ang; this.target = target; this.trail = [[x, y]]; this.z = 7; }
+  constructor(x, y, fwd, ang, target, dmg = REDBOLT.laserDmg) { super(x - 6, y - 6, 12, 12); this.dmg = dmg; this.fwd = fwd; this.ang = ang; this.target = target; this.trail = [[x, y]]; this.z = 7; }
   update(dt) {
     super.update(dt);
     const p = World.player;
@@ -1010,7 +1038,7 @@ class RedLaser extends Entity {
       this.x += Math.cos(this.ang) * speed * dt / n; this.y += Math.sin(this.ang) * speed * dt / n;
       for (const e of t ? [t] : World.ents) {
         if (!e.hittable || e.dead || e.unseen || !overlap(this, e)) continue;
-        e.hurt(REDBOLT.laserDmg * p.dmgMult(), this, { kb: 60, shot: true }); p.onHit(e, 'laser'); this.dead = true; redSpark(this.cx, this.cy, 3, 160); break;
+        e.hurt(this.dmg * p.dmgMult(), this, { kb: 60, shot: true }); p.onHit(e, 'laser'); this.dead = true; redSpark(this.cx, this.cy, 3, 160); break;
       }
     }
     this.trail.push([this.cx, this.cy]); if (this.trail.length > 9) this.trail.shift();

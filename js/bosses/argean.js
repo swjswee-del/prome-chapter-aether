@@ -1139,7 +1139,7 @@
 
     // 피뢰침 + 전기줄 (1·2단계): 하늘에서 피뢰침이 떨어져 꽂히고(예고 0.8초), 0.6초 깜빡이는 가는 선 뒤 아르제안과 피뢰침 끝 사이에 전기줄이 3.5초 생긴다.
     // 줄이 켜지는 순간 피뢰침은 사라지고 그 자리에 불꽃 노드만 남는다. 줄의 아르제안 쪽 끝은 몸을 따라간다. 한 번에 하나, 쿨다운 10~14초 (모두 dt 로만).
-    rodReady() { return this.rodCD <= 0 && !this.phase3 && this.hp > this.maxHp * .3 && this.hazardsIdle() && !this.thrust && !this.ring2 && this.ringPending == null && !this.aegis.on; }
+    rodReady() { return this.rodCD <= 0 && this.phase2 && !this.phase3 && this.hp > this.maxHp * .3 && this.hazardsIdle() && !this.thrust && !this.ring2 && this.ringPending == null && !this.aegis.on; }
     rodAnchor() { return this.phase2 ? { x: this.cx, y: this.cy - 10 } : { x: this.homeX, y: this.throneY - 34 }; }
     rodNode(r) { return { x: r.x, y: this.gy + LROD.embed - LROD.len }; }
     startRod() {

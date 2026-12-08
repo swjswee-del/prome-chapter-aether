@@ -59,7 +59,11 @@ const World = {
     const edt = this.slowT > 0 ? dt * SHADOW_SLOW_RATE : dt; this.slowT = Math.max(0, this.slowT - dt);
     this.player.update(dt);
     this.teus.update(dt);
-    for (const e of this.ents) if (!e.dead || e.keepDead) e.update(e.ally ? dt : edt);
+    for (const e of this.ents) if (!e.dead || e.keepDead) {
+      // 기절(koT): 살아 있는 적은 그 시간 동안 움직이지도 공격하지도 않는다. 맞기는 한다
+      if (e.koT > 0 && e.hp > 0 && !e.down && !e.dead) { e.koT -= edt; e.flashT = Math.max(0, (e.flashT || 0) - edt); continue; }
+      e.update(e.ally ? dt : edt);
+    }
     this.ents = this.ents.filter(e => !e.dead || e.keepDead);
     Particles.update(dt);
     // 카메라: 플레이어 추적, 맵 끝에서는 추적 정지 (카메라 바운드)
@@ -94,6 +98,7 @@ const World = {
     this.teus.draw(c);
     for (const e of order) if ((e.z || 0) >= 5) e.draw(c);
     Particles.draw(c);
+    for (const e of this.ents) if (e.koT > 0 && e.hp > 0 && !e.down && !e.dead && !e.unseen) drawStun(c, e, this.t);
     if (th.front) th.front(c, cam, this.t, this.lv, this);
     c.restore();
     if (th.fg) th.fg(c, cam, this.t, this.lv, this);
