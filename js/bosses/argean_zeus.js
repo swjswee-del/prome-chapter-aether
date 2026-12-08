@@ -131,11 +131,11 @@ const ZEUS = (() => {
   const CHAIN = { tele: 1.1, lock: .75, w: 84, hold: 3.5, need: 5, dmg: 2, reward: 1 };
   GIM.chains = {
     name: '프로메테우스의 사슬', tip: '조준 원이 멈추면 비키거나 대시하세요. 묶이면 A 를 5번 연타해 끊으세요 (에너지 -1)', stages: [3],
-    start(b, s) { const p = World.player; s.mode = 'aim'; s.mt = 0; s.x = p.cx; s.n = 0; },
+    start(b, s) { s.mode = 'aim'; s.mt = 0; s.x = World.aim().cx; s.n = 0; },
     update(b, s, dt) {
       const p = World.player; s.mt += dt;
       if (s.mode === 'aim') {
-        if (s.mt < CHAIN.lock) s.x = p.cx;
+        if (s.mt < CHAIN.lock) s.x = World.aim().cx;
         if (s.mt < CHAIN.tele) return false;
         const caught = Math.abs(p.cx - s.x) < CHAIN.w / 2 && p.dashT <= 0 && p.invT <= 0;
         s.mode = caught ? 'bound' : 'miss'; s.mt = 0; s.lx = p.x; s.ly = p.y; zap(false); sfx('boom'); World.shake(5, .2); puff(s.x, b.gy - 6, 12, BRASS, 260, 500);
@@ -190,7 +190,7 @@ const ZEUS = (() => {
       s.mode = 'morph'; s.mt = 0; s.n = 0; s.x = clamp(b.cx, a.x0 + 60, a.x1 - 60);
       if (Math.abs(s.x - p.cx) < 260) s.x = p.cx < (a.x0 + a.x1) / 2 ? Math.min(a.x1 - 60, p.cx + 420) : Math.max(a.x0 + 60, p.cx - 420);
       s.x = clamp(s.x, p.cx - 480, p.cx + 480);
-      s.dir = sign(p.cx - s.x); s.tx = p.cx; b.zHide = true; puff(b.cx, b.cy, 20, GOLD, 300);
+      s.tx = World.aim().cx; s.dir = sign(s.tx - s.x); b.zHide = true; puff(b.cx, b.cy, 20, GOLD, 300);
     },
     update(b, s, dt) {
       const p = World.player, a = b.arena, gy = b.gy; s.mt += dt;
@@ -198,7 +198,7 @@ const ZEUS = (() => {
       if (s.mode !== 'stun') b.x = s.x - b.w / 2;
       if (s.mode === 'morph') { if (s.mt >= BULL.morph) { s.mode = 'aim'; s.mt = 0; sfx('warn'); } }
       else if (s.mode === 'aim') {
-        if (s.mt < BULL.lock) { s.dir = sign(p.cx - s.x); s.tx = p.cx; }
+        if (s.mt < BULL.lock) { s.tx = World.aim().cx; s.dir = sign(s.tx - s.x); }
         if (s.mt >= BULL.aim) { s.mode = 'run'; s.mt = 0; s.hit = false; s.end = s.tx + s.dir * BULL.over; sfx('quake'); }
       } else if (s.mode === 'run') {
         const prev = s.x; s.x += s.dir * BULL.sp * dt;
@@ -379,7 +379,7 @@ const ZEUS = (() => {
       else {
         for (const w of s.ws) {
           w.t += dt;
-          if (w.t >= JAR.wispWait && p) { const dx = p.cx - w.x, dy = p.cy - w.y, d = Math.hypot(dx, dy) || 1; w.x += dx / d * JAR.wispSp * dt; w.y += dy / d * JAR.wispSp * dt; }
+          if (w.t >= JAR.wispWait && p) { const q = World.aim(), dx = q.cx - w.x, dy = q.cy - w.y, d = Math.hypot(dx, dy) || 1; w.x += dx / d * JAR.wispSp * dt; w.y += dy / d * JAR.wispSp * dt; }
           const wb = { x: w.x - 13, y: w.y - 13, w: 26, h: 26 };
           if (hits(wb, w)) { w.gone = true; puff(w.x, w.y, 10, '#b58cff', 260); }
           else if (w.t >= JAR.wispWait && p && overlap(wb, p) && p.damage(JAR.dmg, { cx: w.x })) w.gone = true;
@@ -602,7 +602,7 @@ const ZEUS = (() => {
   const FLOOR = { n: 6, tele: 1, live: .8, rounds: 4, dmg: 1 };
   GIM.livefloor = {
     name: '통전 바닥', tip: '파랗게 차오르는 구획은 곧 감전! 황동으로 깜빡이는 구획(또는 발판)으로 옮기세요', stages: [2],
-    start(b, s) { s.par = Math.floor((World.player.cx - b.arena.x0) / ((b.arena.x1 - b.arena.x0) / FLOOR.n)) % 2; s.r = 0; s.mt = 0; s.hit = false; },
+    start(b, s) { s.par = Math.floor((World.aim().cx - b.arena.x0) / ((b.arena.x1 - b.arena.x0) / FLOOR.n)) % 2; s.r = 0; s.mt = 0; s.hit = false; },
     update(b, s, dt) {
       const p = World.player, a = b.arena, gy = b.gy, w = (a.x1 - a.x0) / FLOOR.n; s.mt += dt;
       if (s.mt >= FLOOR.tele) {

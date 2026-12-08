@@ -352,7 +352,7 @@
     constructor(boss, x) { super(x - 14, GYL - 50, 28, 50, 3); this.boss = boss; this.atk = 0; this.danceT = 0; }
     update(dt) {
       super.update(dt);
-      const p = World.player, d = p.cx - this.cx;
+      const p = World.player, d = World.aim().cx - this.cx;
       if (this.danceT > 0) { this.danceT -= dt; this.vx = 0; }
       else { this.face = sign(d); this.vx = Math.abs(d) > 30 ? this.face * 150 : 0; }
       this.vy += GRAV * dt; moveBody(this, dt);
@@ -361,6 +361,87 @@
       if (this.boss.down) this.dead = true;
     }
     draw(c) { drawShadow(c, this.cx, this.feet, 14); drawLBot(c, this.cx, this.feet, this.face, { t: this.t, scale: .55, mini: true, walk: Math.abs(this.vx) > 5, dance: this.danceT > 0, flash: this.flashT > 0 }); }
+  }
+
+  // ----- 댄스 배틀 · 가짜 승리 화면 수치 -----
+  // 배틀: 제한 시간 · 화살표 수 · 다시 열리기까지 · 강탈 추가 피해 · 휘청이는 시간(2배 피해)
+  const BATTLE_T = 2.6, BATTLE_N = 4, BATTLE_CD = 6, STEAL_DMG = 15, ROBBED_T = 1.6;
+  // 가짜 승리: 발동 체력 비율 · 화면 지속 · 간파에 필요한 이동 시간 (처음 .4초는 세지 않는다) · 속았을 때 L 도장 예고
+  const FAKE_HP = .3, FAKE_T = 2.2, FAKE_NEED = 1, STAMP_WARN = .8;
+  const ARROWS = ['left', 'right', 'up', 'down'], ARROW_ROT = { left: Math.PI, right: 0, up: -Math.PI / 2, down: Math.PI / 2 };
+
+  // 속았을 때 떨어지는 거대 L 도장 (바닥 예고 → 낙하)
+  class LStamp extends Entity {
+    constructor(boss, x) { super(x - 60, GYL - 150, 120, 150); this.boss = boss; this.warn = STAMP_WARN; this.z = 7; this.fired = false; }
+    update(dt) {
+      super.update(dt);
+      if (this.boss.down) { this.dead = true; return; }
+      if (this.t >= this.warn && !this.fired) {
+        this.fired = true; sfx('boom'); World.shake(9, .3); Particles.burst(this.cx, GYL - 8, 22, { color: '#ffd93d', g: 700, max: 320, size: 6 });
+        if (overlap(this, World.player)) this.boss.hitP(2, this);
+      }
+      if (this.t > this.warn + .4) this.dead = true;
+    }
+    draw(c) {
+      if (!this.fired) {
+        const k = clamp(this.t / this.warn, 0, 1), a = .35 + .4 * Math.abs(Math.sin(this.t * 16));
+        c.save(); c.fillStyle = `rgba(255,217,61,${a * .4})`; c.fillRect(this.x, this.y, this.w, this.h);
+        c.strokeStyle = OL; c.lineWidth = 3; c.setLineDash([12, 8]); c.strokeRect(this.x, this.y, this.w, this.h); c.setLineDash([]);
+        c.fillStyle = `rgba(28,31,51,${.2 + .35 * k})`; ell(c, this.cx, GYL, 20 + 40 * k, 7); c.fill();
+        c.translate(this.cx, -60 + (GYL - 240) * k * k); drawLShape(c, 40, '#ff4f8b', false, true); c.restore();
+        return;
+      }
+      c.save(); c.globalAlpha = 1 - clamp((this.t - this.warn - .2) / .2, 0, 1); c.translate(this.cx, GYL - 60); drawLShape(c, 40, '#ff4f8b', false, true); c.restore();
+    }
+  }
+
+  // 화면 위에 덮는 것들: 댄스 배틀 화살표 · 강탈한 춤 · 가짜 승리 화면
+  class LOverlay extends Entity {
+    constructor(boss) { super(0, 0, 1, 1); this.boss = boss; this.z = 20; }
+    update(dt) { super.update(dt); const b = this.boss; if (b.down || !(b.battle || b.fake || b.stealT > 0)) { this.dead = true; b.overlay = null; } }
+    draw(c) {
+      const b = this.boss, p = World.player, cam = World.cam;
+      if (b.battle) this.drawBattle(c, b.battle, cam.x + W / 2, cam.y + 170);
+      if (b.fake) this.drawFake(c, b, p, cam);
+      if (b.stealT > 0) {
+        c.save(); c.textAlign = 'center'; c.font = `900 24px ${FONT}`; c.lineWidth = 4; c.strokeStyle = '#1b1b24';
+        for (let i = 0; i < 3; i++) { const a = this.t * 5 + i * 2.1, x = p.cx + Math.cos(a) * 30, y = p.y + 4 + Math.sin(a) * 12; c.strokeText('♪', x, y); c.fillStyle = ['#ff4f8b', '#4fc3ff', '#ffd93d'][i]; c.fillText('♪', x, y); }
+        c.restore();
+      }
+    }
+    drawBattle(c, bt, x, y) {
+      const n = bt.seq.length;
+      c.save(); c.textAlign = 'center';
+      cel(c, x - 160, y - 62, 320, 112, '#23263f', 10, { sh: .6, lw: 1.8 });
+      c.font = `900 17px ${FONT}`; c.fillStyle = '#ffd93d'; c.fillText('화살표 따라 입력!', x, y - 38);
+      bt.seq.forEach((k, i) => {
+        const bx = x - (n - 1) * 36 + i * 72, done = i < bt.i, next = i === bt.i;
+        cel(c, bx - 28, y - 26, 56, 56, done ? '#5ee86a' : next ? (bt.miss > 0 ? '#ff5a7a' : '#ffd93d') : '#e8ecf5', 8, { lw: 1.8 });
+        c.save(); c.translate(bx, y + 2 - (next ? 2 : 0)); c.rotate(ARROW_ROT[k]);
+        c.beginPath(); c.moveTo(18, 0); c.lineTo(1, -16); c.lineTo(1, -7); c.lineTo(-16, -7); c.lineTo(-16, 7); c.lineTo(1, 7); c.lineTo(1, 16); c.closePath();
+        c.fillStyle = '#1c1f33'; c.fill(); c.restore();
+      });
+      c.fillStyle = '#14141c'; c.fillRect(x - 140, y + 38, 280, 6); c.fillStyle = bt.t < .8 ? '#ff5a7a' : '#7dff6a'; c.fillRect(x - 140, y + 38, 280 * clamp(bt.t / BATTLE_T, 0, 1), 6);
+      c.restore();
+    }
+    // 실제 클리어 화면(UI.choiceBox)과 무관한 그림일 뿐이다: 누를 수 없고 기록도 남지 않는다
+    drawFake(c, b, p, cam) {
+      const x = cam.x + W / 2, y = cam.y + 150, u = clamp(b.st / .25, 0, 1);
+      c.save(); c.fillStyle = `rgba(8,10,24,${.45 * u})`; c.fillRect(cam.x - 20, cam.y - 20, W + 40, H + 40);
+      c.globalAlpha = u; c.textAlign = 'center';
+      cel(c, x - 190, y, 380, 190, '#23263f', 12, { sh: .6, lw: 2 });
+      c.strokeStyle = '#ffd93d'; c.lineWidth = 3; rrect(c, x - 182, y + 8, 364, 174, 8); c.stroke();
+      c.fillStyle = '#ffd93d'; c.font = `900 64px ${FONT}`; c.fillText('승리!', x, y + 84);
+      c.fillStyle = '#ffffff'; c.font = `700 18px ${FONT}`; c.fillText('엘봇 L 회수 완료', x, y + 120);
+      cel(c, x - 70, y + 136, 140, 32, '#ff4f8b', 6, { lw: 1.4 }); c.fillStyle = '#ffffff'; c.fillText('보스 선택', x, y + 158);
+      if (Math.sin(b.st * 9) > .4) { c.fillStyle = '#ff4f8b'; c.font = `900 30px ${FONT}`; c.fillText('L', x + 108, y + 68); }
+      if (b.st > .6) {
+        const py = p.y - 26, k = clamp(b.fake.moved / FAKE_NEED, 0, 1);
+        c.font = `900 14px ${FONT}`; c.lineWidth = 4; c.strokeStyle = '#1b1b24'; c.strokeText('수상해… 움직여!', p.cx, py - 8); c.fillStyle = '#7dff6a'; c.fillText('수상해… 움직여!', p.cx, py - 8);
+        c.fillStyle = '#14141c'; c.fillRect(p.cx - 40, py - 2, 80, 7); c.fillStyle = '#7dff6a'; c.fillRect(p.cx - 39, py - 1, 78 * k, 5);
+      }
+      c.restore();
+    }
   }
 
   // ----- 엘봇전 노래 (특정 상황에서만 흘러나옴) -----
@@ -403,6 +484,7 @@
       super(x - 20, feetY - 96, 40, 96, 165);
       this.title = '이벤트 보스 · 엘봇'; this.showBar = false; this.active = false; this.down = false; this.phase2 = false;
       this.z = 1; this.heavy = true; this.isLBot = true; Song.left = 0; if (Song.ok) Song.el.currentTime = 0; this.state = 'idle'; this.st = 0; this.cd = 1; this.face = -1; this.hats = 0; this.last = []; this.tauntCount = 0;
+      this.battle = null; this.battleCD = 0; this.stealT = 0; this.fake = null; this.faked = false; this.overlay = null;
     }
     bubblePos() { return { x: this.cx, y: this.y - 40 }; }
     // 플레이어에게 맞히면 → 놀림 댄스
@@ -414,15 +496,64 @@
         const cch = this.tauntCount % 2 === 0;
         World.add(new FText(World.player.cx, World.player.y - 40, cch ? '크림치즈허니~!' : 'L을 가져가!', { size: 30, life: 1.4, color: cch ? '#ffb43d' : '#ffd93d' }));
         this.danceKind = cch ? 'shimmy' : 'dance';
-        if (this.state !== 'laser' && this.state !== 'slamAir') { this.state = 'dance'; this.st = 0; this.vx = 0; }
+        if (this.state !== 'laser' && this.state !== 'slamAir' && this.state !== 'fake') { this.state = 'dance'; this.st = 0; this.vx = 0; this.startBattle(); }
         sfx('taunt'); cueSong(2.4);
         for (let i = 0; i < 5; i++) World.add(new FText(this.cx + rand(-120, 120), this.y + rand(-40, 20), 'ㅋ'.repeat(2 + Math.floor(rand(0, 3))), { size: 16, color: '#ffffff', vy: -rand(40, 90), life: 1 }));
       }
       return ok;
     }
+    // 약점: 놀림 댄스의 처음 1.6초(배틀이 더 길어도 이 시간은 그대로) · 춤을 뺏기거나 속임수를 들켜 휘청일 때
+    get vuln() { return (this.state === 'dance' && this.st <= 1.6) || this.state === 'robbed'; }
+    showOverlay() { if (!this.overlay || this.overlay.dead) this.overlay = World.add(new LOverlay(this)); }
+    startBattle() {
+      const p = World.player;
+      if (this.battle || this.battleCD > 0 || p.dead || p.downed || p.hp <= 0) return;
+      const seq = [];
+      while (seq.length < BATTLE_N) { const k = ARROWS[Math.floor(rand(0, ARROWS.length))]; if (k !== seq[seq.length - 1]) seq.push(k); }
+      this.battle = { seq, i: 0, t: BATTLE_T, miss: 0 }; this.showOverlay();
+    }
+    endBattle() { this.battle = null; this.battleCD = BATTLE_CD; }
+    // 틀리면 처음부터. 시간이 다 되거나 춤이 끊기면 그냥 끝난다 (벌점 없음)
+    updateBattle(dt) {
+      const bt = this.battle, p = World.player;
+      if (!bt) return;
+      if (this.state !== 'dance' || p.downed) return this.endBattle();
+      bt.t -= dt; bt.miss = Math.max(0, bt.miss - dt);
+      const k = ARROWS.find(a => Input.hit(a));
+      if (k) {
+        if (k === bt.seq[bt.i]) { bt.i++; sfx('beep'); Particles.burst(p.cx, p.y - 4, 10, { color: '#7dff6a', glow: true, max: 200 }); }
+        else { bt.i = k === bt.seq[0] ? 1 : 0; bt.miss = .25; }
+      }
+      if (bt.i >= bt.seq.length) return this.stealDance();
+      if (bt.t <= 0) this.endBattle();
+    }
+    stealDance() {
+      this.endBattle(); this.stealT = ROBBED_T; this.showOverlay(); World.lHatT = 0; Song.left = 0;
+      this.stagger('춤 강탈!');
+      UI.flash('#ffd93d', .4); World.shake(8, .35); sfx('boom');
+      for (let i = 0; i < 36; i++) Particles.add({ x: this.cx, y: this.cy, vx: rand(-420, 420), vy: rand(-480, -80), g: 600, life: rand(.7, 1.3), size: rand(4, 7), color: ['#ff4f8b', '#4fc3ff', '#7dff6a', '#ffd93d'][i % 4] });
+      Enemy.prototype.hurt.call(this, STEAL_DMG, World.player, {}); // 정해진 추가 피해 (2배 적용 없음)
+    }
+    stagger(text) { this.state = 'robbed'; this.st = 0; this.vx = 0; World.add(new FText(this.cx, this.y - 52, text, { size: 34, color: '#7dff6a', life: 1.4 })); }
+    // 가짜 승리: down 은 절대 건드리지 않는다 (bossFight 가 down 을 보고 클리어 · 기록을 처리한다)
+    startFake() {
+      this.faked = true; this.state = 'fake'; this.st = 0; this.vx = 0; this.fake = { moved: 0, bar: this.showBar };
+      this.invul = true; this.hittable = false; this.showBar = false; this.battle = null; World.lHatT = 0; Song.left = 0;
+      this.clearAttacks(); this.showOverlay();
+      sfx('boom'); sfx('clear'); World.shake(6, .3); UI.flash('#ffffff', .6);
+    }
+    endFake(seen) {
+      const p = World.player, ar = World.lv.arena || { x0: 60, x1: World.lv.w - 60 };
+      this.invul = false; this.hittable = true; this.showBar = this.fake.bar; this.fake = null;
+      if (seen) { this.stagger('간파!'); sfx('alarm'); UI.flash('#ffffff', .4); World.shake(8, .3); UI.bubble(this, '삐빅?! 어떻게 알았지…', 1.6); return; }
+      this.state = 'fakeAtk'; this.st = 0; sfx('warn'); sfx('taunt');
+      World.add(new FText(this.cx, this.y - 50, '뻥이지롱~!', { size: 34, color: '#ff4f8b', life: 1.3 }));
+      World.add(new LStamp(this, clamp(World.aim().cx || p.cx, ar.x0 + 60, ar.x1 - 60)));
+    }
+    clearAttacks() { for (const e of World.ents) if (e instanceof LBoomerang || e instanceof LBlock || e instanceof LLaser || e instanceof Shock || e instanceof MiniL || e instanceof HoneyJar || e instanceof HoneyPuddle || e instanceof CheeseBlob || e instanceof LStamp) e.dead = true; }
     hurt(dmg, src, o = {}) {
-      if (!this.active || this.down) return;
-      const vuln = this.state === 'dance';
+      if (!this.active || this.down || this.state === 'fake') return;
+      const vuln = this.vuln;
       super.hurt(vuln ? dmg * 2 : dmg, src, o);
       if (vuln && !this.dead) World.add(new FText(this.cx, this.y - 20, '역관광!', { size: 20, color: '#7dff6a', life: .8 }));
     }
@@ -440,9 +571,11 @@
       this.hp = 0; this.down = true; this.active = false; this.state = 'down'; Song.left = 0;
       UI.flash('#ffffff', .8); World.shake(10, .4); World.hitstop = .3; sfx('boom');
       World.add(new FText(this.cx, this.y - 40, 'L 회수 완료', { size: 30, color: '#7dff6a', life: 2 }));
-      for (const e of World.ents) if (e instanceof LBoomerang || e instanceof LBlock || e instanceof LLaser || e instanceof Shock || e instanceof MiniL || e instanceof HoneyJar || e instanceof HoneyPuddle || e instanceof CheeseBlob) e.dead = true;
+      this.battle = null; this.fake = null; this.stealT = 0;
+      this.clearAttacks();
     }
     pick() {
+      if (!this.faked && this.hp <= this.maxHp * FAKE_HP) return 'fake'; // 한 전투에 한 번
       const pool = this.phase2 ? ['boomerang', 'blocks', 'slam', 'laser', 'laser', 'minis', 'honey', 'honey'] : ['boomerang', 'blocks', 'slam', 'honey', 'boomerang', 'blocks'];
       let s; do { s = pool[Math.floor(rand(0, pool.length))]; } while (this.last.length >= 2 && this.last[0] === s && this.last[1] === s);
       if (s === 'minis' && World.ents.some(e => e instanceof MiniL && !e.dead)) s = 'laser';
@@ -452,24 +585,35 @@
     update(dt) {
       super.update(dt);
       const p = World.player, ar = World.lv.arena || { x0: 60, x1: World.lv.w - 60 }, sp = this.phase2 ? 1.25 : 1;
+      const q = World.aim(); // 겨눌 대상(미끼가 있으면 미끼). 피해 판정은 p
       this.st += dt;
       if (World.lHatT > 0) World.lHatT -= dt;
+      this.battleCD = Math.max(0, this.battleCD - dt); this.stealT = Math.max(0, this.stealT - dt);
       if (!this.active) { if (!this.down) this.face = p.cx > this.cx ? 1 : -1; this.vy += GRAV * dt; moveBody(this, dt); return; }
+      this.updateBattle(dt);
       switch (this.state) {
         case 'idle': {
-          this.face = p.cx > this.cx ? 1 : -1;
-          const d = p.cx - this.cx;
+          this.face = q.cx > this.cx ? 1 : -1;
+          const d = q.cx - this.cx;
           this.vx = Math.abs(d) > 260 ? this.face * 140 * sp : Math.abs(d) < 140 ? -this.face * 120 : 0;
           this.cd -= dt * sp;
-          if (this.cd <= 0) { this.state = this.pick(); this.st = 0; this.vx = 0; this.n = 0; }
+          if (this.cd <= 0) { const s = this.pick(); if (s === 'fake') this.startFake(); else { this.state = s; this.st = 0; this.vx = 0; this.n = 0; } }
           break;
         }
         case 'dance': // 놀림 댄스 — 이때 때리면 2배 피해
           this.vx = 0;
-          if (this.st > 1.6) { this.state = 'idle'; this.cd = .5; }
+          if (this.st > 1.6 && !this.battle) { this.state = 'idle'; this.cd = .5; }
           break;
+        case 'robbed': this.vx = 0; if (this.st > ROBBED_T) { this.state = 'idle'; this.cd = .5; } break;
+        case 'fake':
+          this.vx = 0;
+          if (this.st > .4 && (Math.abs(p.vx) > 60 || !p.onGround)) this.fake.moved += dt;
+          if (this.fake.moved >= FAKE_NEED) this.endFake(true);
+          else if (this.st > FAKE_T) this.endFake(false);
+          break;
+        case 'fakeAtk': this.vx = 0; if (this.st > 1.5) { this.state = 'idle'; this.cd = .5; } break;
         case 'boomerang':
-          this.vx = 0; this.face = p.cx > this.cx ? 1 : -1;
+          this.vx = 0; this.face = q.cx > this.cx ? 1 : -1;
           if (this.st > .45 && this.n < (this.phase2 ? 2 : 1)) { this.n++; World.add(new LBoomerang(this, this.face)); sfx('slash'); this.st = .1; }
           if (this.n >= (this.phase2 ? 2 : 1) && this.st > 1.2) { this.state = 'idle'; this.cd = rand(.7, 1.1); }
           break;
@@ -477,14 +621,14 @@
           this.vx = 0;
           if (this.st > .35 && this.n < (this.phase2 ? 6 : 4)) {
             this.n++; this.st = .35 - (this.phase2 ? .22 : .3);
-            const x = this.n === 1 ? p.cx : clamp(p.cx + rand(-260, 260), ar.x0 + 40, ar.x1 - 40);
+            const x = this.n === 1 ? q.cx : clamp(q.cx + rand(-260, 260), ar.x0 + 40, ar.x1 - 40);
             World.add(new LBlock(this, x));
           }
           if (this.n >= (this.phase2 ? 6 : 4) && this.st > 1) { this.state = 'idle'; this.cd = rand(.6, 1); }
           break;
         case 'slam':
           this.vx = 0;
-          if (this.st > .45) { this.state = 'slamAir'; this.st = 0; this.tx = clamp(p.cx, ar.x0 + 30, ar.x1 - 30); this.sx = this.cx; sfx('jump'); }
+          if (this.st > .45) { this.state = 'slamAir'; this.st = 0; this.tx = clamp(q.cx, ar.x0 + 30, ar.x1 - 30); this.sx = this.cx; sfx('jump'); }
           break;
         case 'slamAir': {
           const k = clamp(this.st / .7, 0, 1);
@@ -501,7 +645,7 @@
         case 'slamLand': if (this.st > .8) { this.state = 'idle'; this.cd = rand(.5, .9); } break;
         case 'laser':
           this.vx = 0;
-          if (this.st > .3 && !this.n) { this.n = 1; World.add(new LLaser(this, clamp(p.cx, ar.x0 + 40, ar.x1 - 40), p.cx > this.cx ? -1 : 1)); }
+          if (this.st > .3 && !this.n) { this.n = 1; World.add(new LLaser(this, clamp(q.cx, ar.x0 + 40, ar.x1 - 40), q.cx > this.cx ? -1 : 1)); }
           if (this.st > 1.6) { this.state = 'idle'; this.cd = rand(.5, .8); }
           break;
         case 'minis':
@@ -510,12 +654,12 @@
           if (this.st > 1.2) { this.state = 'idle'; this.cd = .8; }
           break;
         case 'honey': { // 크림치즈허니 타임: 셔플 춤 → 꿀단지 · 크림치즈 투척
-          this.vx = 0; this.face = p.cx > this.cx ? 1 : -1;
+          this.vx = 0; this.face = q.cx > this.cx ? 1 : -1;
           if (this.st < .05 && !this.n) { World.add(new FText(this.cx, this.y - 50, '크림치즈허니 타임!', { size: 28, color: '#ffb43d', life: 1.4, vy: -30 })); sfx('taunt'); this.n = 0.5; cueSong(3.2); }
           const total = this.phase2 ? 5 : 3;
           if (this.st > .7 && Math.floor(this.n) < total && this.st > .7 + (this.n - .5) * .28) {
             const i = Math.floor(this.n); this.n = i + 1.5;
-            const tx = clamp(p.cx + (i - (total - 1) / 2) * 110, ar.x0 + 40, ar.x1 - 40);
+            const tx = clamp(q.cx + (i - (total - 1) / 2) * 110, ar.x0 + 40, ar.x1 - 40);
             World.add(i % 2 === 0 ? new HoneyJar(this, tx) : new CheeseBlob(this, tx)); sfx('jump');
           }
           if (Math.floor(this.n) >= total && this.st > 2.4) { this.state = 'idle'; this.cd = rand(.6, 1); }
@@ -531,7 +675,9 @@
       const st = { t: this.t, flash: this.flashT > 0, down: this.down };
       if (this.state === 'dance' || this.state === 'p2intro' || (!this.active && !this.down)) st.dance = this.state === 'dance' || this.state === 'p2intro';
       if (this.state === 'dance' && this.danceKind === 'shimmy') { st.dance = false; st.shimmy = true; }
-      if (this.state === 'honey') st.shimmy = true;
+      if (this.state === 'honey' || this.state === 'fakeAtk') st.shimmy = true;
+      if (this.state === 'fake') st.down = true;
+      if (this.state === 'robbed') st.crouch = .7 + Math.sin(this.st * 14) * .2;
       if (!this.active && !this.down) st.lpose = true;
       if (this.state === 'idle') st.walk = Math.abs(this.vx) > 10;
       if (this.state === 'boomerang') st.throw = clamp(this.st / .45, 0, 1);
@@ -547,12 +693,12 @@
         c.save(); c.strokeStyle = `rgba(255,217,61,${1 - k})`; c.lineWidth = 5 * (1 - k) + 1; c.beginPath(); c.arc(cx, cy, 30 + 220 * easeOut(k), 0, Math.PI * 2); c.stroke(); c.restore();
       }
       // 약점(춤추는 중): 발밑에 은은한 초록 빛
-      if (this.state === 'dance') { c.save(); const g = c.createRadialGradient(this.cx, GYL, 2, this.cx, GYL, 46); g.addColorStop(0, 'rgba(125,255,106,.45)'); g.addColorStop(1, 'rgba(125,255,106,0)'); c.fillStyle = g; ell(c, this.cx, GYL, 46, 12); c.fill(); c.restore(); }
+      if (this.vuln) { c.save(); const g = c.createRadialGradient(this.cx, GYL, 2, this.cx, GYL, 46); g.addColorStop(0, 'rgba(125,255,106,.45)'); g.addColorStop(1, 'rgba(125,255,106,0)'); c.fillStyle = g; ell(c, this.cx, GYL, 46, 12); c.fill(); c.restore(); }
       drawLBot(c, this.cx, this.feet, this.face, st);
       // 내려찍기 착지: 먼지 링
       if (this.state === 'slamLand' && this.st < .4) { const k = this.st / .4; c.save(); c.strokeStyle = `rgba(255,255,255,${.8 * (1 - k)})`; c.lineWidth = 3 * (1 - k) + 1; c.beginPath(); c.ellipse(this.cx, GYL - 3, 20 + 70 * k, 5 + 6 * k, 0, 0, Math.PI * 2); c.stroke(); c.restore(); }
       if (Song.left > 0) { c.save(); c.textAlign = 'center'; c.font = `900 18px ${FONT}`; c.lineWidth = 4; c.strokeStyle = '#1b1b24'; const lyric = Math.floor(this.t * 2.2) % 2 ? '♪ 크림치즈허니~ ♪' : '♪ L을 가져가~ ♪'; const ly = this.y - 62 + Math.sin(this.t * 8) * 3; c.strokeText(lyric, this.cx, ly); c.fillStyle = '#ffd93d'; c.fillText(lyric, this.cx, ly); c.restore(); }
-      if (this.state === 'dance') { c.save(); c.globalAlpha = .85 + Math.sin(this.t * 12) * .15; c.fillStyle = '#7dff6a'; c.font = font(14, true); c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#1b1b24'; c.strokeText('지금이야! 2배 피해', this.cx, this.y - 34); c.fillText('지금이야! 2배 피해', this.cx, this.y - 34); c.restore(); }
+      if (this.vuln) { c.save(); c.globalAlpha = .85 + Math.sin(this.t * 12) * .15; c.fillStyle = '#7dff6a'; c.font = font(14, true); c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#1b1b24'; c.strokeText('지금이야! 2배 피해', this.cx, this.y - 34); c.fillText('지금이야! 2배 피해', this.cx, this.y - 34); c.restore(); }
       // 플레이어 머리 위 L
       if (World.lHatT > 0) {
         const p = World.player; c.save(); c.translate(p.cx, p.y - 30 + Math.sin(this.t * 10) * 3); c.globalAlpha = Math.min(1, World.lHatT * 2);
@@ -646,7 +792,7 @@
 
   BOSSES.lbot = {
     id: 'lbot', order: 6, event: true, name: '엘봇', title: '이벤트 보스 · 엘봇', ref: 'EVENT · L을 가져가 · 크림치즈허니', place: '블록 경기장',
-    desc: 'L을 가져가 · 크림치즈허니! 맞히면 춤추며 놀린다(그 틈에 2배 피해). 꿀 웅덩이를 밟으면 느려진다.',
+    desc: 'L을 가져가 · 크림치즈허니! 맞히면 춤추며 놀린다(그 틈에 2배 피해, 화살표를 따라 누르면 춤 강탈). 꿀 웅덩이를 밟으면 느려진다.',
     stars: 3, theme: 'lbarena', music: 'event', spawnX: 1150, color: '#ffd93d',
     cls: () => LBot,
     portrait: (c, x, y, s = 1) => {
@@ -665,5 +811,5 @@
     level: { oneway: [[300, 450, 180], [1120, 450, 180], [700, 340, 200]] },
   };
   // 그래픽 점검용 (qa 렌더 스크립트에서 사용)
-  BOSSES.lbot.__gfx = { drawLBot, drawLShape, lGlyph, cel, stud3d, LBoomerang, LBlock, Shock, LLaser, HoneyJar, HoneyPuddle, CheeseBlob, MiniL, LBot, FText };
+  BOSSES.lbot.__gfx = { drawLBot, drawLShape, lGlyph, cel, stud3d, LBoomerang, LBlock, Shock, LLaser, HoneyJar, HoneyPuddle, CheeseBlob, MiniL, LBot, FText, LStamp, LOverlay };
 })();

@@ -1000,7 +1000,7 @@
     // 발판 i 의 감전 영역: 윗면 위 h 만큼 (그 위로 높이 뛰어 넘으면 안전)
     plateBox(i) { const s = World.oneway[i]; return s ? { x: s.x, y: s.y - PLATE.h, w: s.w, h: PLATE.h } : { x: 0, y: 0, w: 0, h: 0 }; }
     perched() { return this.elevT >= PERCH.need && !this.phase2 && World.oneway.length > 0; }
-    nearPlat() { const p = World.player; let bi = 0, bd = 1e9; World.oneway.forEach((s, i) => { const d = Math.abs(s.x + s.w / 2 - (p ? p.cx : this.cx)); if (d < bd) { bd = d; bi = i; } }); return bi; }
+    nearPlat() { const p = World.aim(); let bi = 0, bd = 1e9; World.oneway.forEach((s, i) => { const d = Math.abs(s.x + s.w / 2 - (p ? p.cx : this.cx)); if (d < bd) { bd = d; bi = i; } }); return bi; }
     plateReady() { return PLATE.on && !this.plate && this.plateCD <= 0 && this.perched(); }
     startPlate() {
       this.plate = { i: this.nearPlat(), t: 0, hit: false, tele: PLATE.tele, live: PLATE.live }; this.plateCD = rand(PLATE.cdMin, PLATE.cdMax); sfx('warn'); hum(); // 프로메에게서 가장 가까운 발판
@@ -1091,7 +1091,7 @@
     get gy() { return this.groundY; }
     syncSeat() { this.w = 40; this.h = 62; this.x = this.homeX - 20; this.y = this.throneY - 62; }
     setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
-    facePlayer() { const p = World.player; if (p) this.face = p.cx > this.cx ? 1 : -1; }
+    facePlayer() { const p = World.aim(); if (p) this.face = p.cx > this.cx ? 1 : -1; }
     get aegisUp() { return this.aegis.on && this.aegis.deploy <= 0; }
     hazardsIdle() { return !this.rod && !this.skyWave && !this.marks.length && !this.queue.length && !this.waves.length && !this.beam && !this.chain && !this.zs.length && !this.zq.length && !this.arcs.length && !this.plate; }
 
@@ -1246,8 +1246,9 @@
       const away = this.state === 'fall' || this.state === 'spent' || this.state === 'awaken' || this.down;
       this.eZapGap = Math.max(0, this.eZapGap - dt);
       // 프로메가 다니는 곳 주변을 천천히 선회 (플레이어를 따라 느리게 따라온다)
-      this.eC = this.eC || { x: p ? p.cx : mid, y: p ? p.cy : gy - 40 };
-      if (p) { const kk = 1 - Math.pow(.35, md); this.eC.x = lerp(this.eC.x, p.cx, kk); this.eC.y = lerp(this.eC.y, p.cy, kk); }
+      const tg = World.aim(); // 조준 대상 (테우스 미끼가 있으면 미끼). 판정은 p
+      this.eC = this.eC || { x: tg ? tg.cx : mid, y: tg ? tg.cy : gy - 40 };
+      if (tg) { const kk = 1 - Math.pow(.35, md); this.eC.x = lerp(this.eC.x, tg.cx, kk); this.eC.y = lerp(this.eC.y, tg.cy, kk); }
       const orbitPos = (th, i = 0) => ({ x: clamp(this.eC.x + Math.cos(th) * (250 + i * 50), a.x0 + 40, a.x1 - 40), y: clamp(this.eC.y - 50 + Math.sin(th * 2) * 46, gy - 330, gy - 70) });
       const glide = (e, base) => { e.th += md * .5 * (e.i ? -1 : 1); const o = orbitPos(e.th, e.i), k = 1 - Math.pow(base, md); e.face = o.x > e.x ? 1 : -1; e.x = lerp(e.x, o.x, k); e.y = lerp(e.y, o.y, k); };
       for (const e of this.eagles) {
@@ -1270,7 +1271,7 @@
             break;
           }
           case 'dtele': {
-            if (e.t < .4 && p) e.tx = p.cx;
+            if (e.t < .4 && tg) e.tx = tg.cx;
             const k = 1 - Math.pow(.001, md); e.x = lerp(e.x, e.tx, k); e.y = lerp(e.y, gy - 330, 1 - Math.pow(.01, md)); e.face = sign(e.tx - e.x) || e.face;
             if (e.t >= .6) { e.state = 'dive'; e.t = 0; sfx('blink'); }
             break;
@@ -1318,7 +1319,7 @@
       sfx('warn');
     }
     spawnMark(q) {
-      const p = World.player;
+      const p = World.aim();
       let x = q.x === null ? clamp((p ? p.cx : this.cx) + rand(-24, 24), this.arena.x0 + 20, this.arena.x1 - 20) : q.x;
       this.marks.push({ x, t: 0, tele: q.tele, hit: false, col: q.col, w: q.w || 52, big: !!q.big, lure: q.lure && !this.phase2 ? this.lureTower(x) : -1 });
     }
@@ -1393,7 +1394,7 @@
         this.zqT += dt;
         for (const q of this.zq.slice()) if (this.zqT >= q.at) {
           this.zq.splice(this.zq.indexOf(q), 1);
-          const x = q.x === null ? clamp((p ? p.cx : this.cx) + rand(-20, 20), this.arena.x0 + 70, this.arena.x1 - 70) : q.x;
+          const x = q.x === null ? clamp((p ? World.aim().cx : this.cx) + rand(-20, 20), this.arena.x0 + 70, this.arena.x1 - 70) : q.x;
           this.zs.push({ x, y: 16, w: 130, h: 150, t: 0, tele: q.tele, state: 'tele', vy: 0, hit: false }); hum();
         }
       }
@@ -1416,7 +1417,7 @@
         z.t += dt;
         if (z.state === 'tele') {
           z.cx = this.cx + this.face * 14; z.cy = this.cy - 12;
-          if (p && z.t < z.tele * .8) z.lockAng = Math.atan2(p.cy - z.cy, p.cx - z.cx);
+          if (p && z.t < z.tele * .8) { const q = World.aim(); z.lockAng = Math.atan2(q.cy - z.cy, q.cx - z.cx); }
           z.ang = z.lockAng + z.off;
           if (z.t >= z.tele) { z.state = 'fly'; z.t = 0; const sp = 900 + this.need * 20; z.vx = Math.cos(z.ang) * sp; z.vy = Math.sin(z.ang) * sp; zap(false); }
         } else if (z.state === 'fly') {
@@ -1643,7 +1644,7 @@
         // --- 2페이즈 ---
         case 'gap': {
           this.facePlayer();
-          const d = p ? p.cx - this.cx : 0;
+          const d = p ? World.aim().cx - this.cx : 0;
           this.walk = Math.abs(d) > 300;
           if (this.walk) this.x = clamp(this.x + sign(d) * 55 * dt, a.x0, a.x1 - this.w);
           if (this.st >= this.gapDur) { this.walk = false; if (!(this.zgTry && this.zgTry())) this.startP2Attack(); }
@@ -1675,7 +1676,7 @@
         case 'stepOut':
           this.alpha = Math.max(0, 1 - this.st / .25);
           if (this.st >= .25) {
-            const side = Math.random() < .5 ? -1 : 1, tx = clamp((p ? p.cx : this.cx) + side * 150, a.x0 + 30, a.x1 - 30);
+            const side = Math.random() < .5 ? -1 : 1, tx = clamp((p ? World.aim().cx : this.cx) + side * 150, a.x0 + 30, a.x1 - 30);
             this.ghost = { x: tx }; this.setState('stepMark');
           }
           break;

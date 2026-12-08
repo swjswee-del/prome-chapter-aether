@@ -8,6 +8,8 @@
 //  · 카메라가 살아 있는 동안 오큘러스는 감시 방벽으로 피해를 크게 덜 받고, 카메라를 모두 부수면 노출(피해 증가)
 //  · 카메라를 전부 부수는 순간 오큘러스가 '빈사'(1페이즈 4초 · 2페이즈 3초): 공격을 멈추고 받는 피해 ×1.6. 첫 카메라가 복구되면 즉시 끝, 재발동은 10초 뒤부터
 //  · 카메라는 프로메의 최근 3초 동선을 녹화해 '재방송' 유령으로 되돌려 보낸다 (가만히 서 있으면 그 자리에 유령)
+//  · 카메라 해킹: 부서진 카메라 아래에서 F → 아군 카메라(한 번에 1대). 그 자리에서 수직 아래로 고정된 빛 안의 오큘러스는 계속 보인다
+//  · 카론의 동전: 무작위로 흩어진 동전 3개를 모으면 12초간 스틱스 감속이 사라지고 빨라진다
 // 하데스 모티프: 케르베로스(머리 셋 그림자 사냥개), 스틱스 강(발이 느려지는 검은 물), 비덴트(두 갈래 창), 어둠의 투구
 // 1페이즈: 카메라 3대 + 그림자 이동/구체/분신/재방송/사냥개/스틱스 · 2페이즈(HP 50%): 조명 소등 + 카메라 불빛만, 카메라 4대, 암전 연속 창
 (() => {
@@ -16,6 +18,10 @@ const hr = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s
 const VIO = '#8f7dff', NAVY = '#1c1f4a', NAVY_D = '#11132e';
 // 카메라 복구 시간(초) · 빈사 상태: 지속(1p/2p) · 재발동 대기 · 받는 피해 배율(전멸 노출 ×1.3 을 대체) · 2페이즈 암전 목표
 const EYE_REPAIR_P1 = 11, EYE_REPAIR_P2 = 10, DAZE_DUR_P1 = 4, DAZE_DUR_P2 = 3, DAZE_CD = 10, DAZE_MUL = 1.6, DAZE_DARK = .55;
+// 카메라 해킹: 아군 빛 기둥의 반폭 · F 를 누를 수 있는 좌우 거리
+const ALLY_HALF = 75, HACK_REACH = 60, ALLY = '#5ff3ff';
+// 스틱스: 감속(stickyT, 속도 1/2)에 더해 이동 거리를 이 배율로 줄인다 (합쳐 30%) · 카론의 동전: 필요 수 · 효과 시간 · 가속 배율 · 첫 등장 · 효과 뒤 재등장
+const STYX_MUL = .6, COIN_NEED = 3, FERRY_SEC = 12, FERRY_MUL = 1.25, COIN_FIRST = 3, COIN_RESPAWN = 8;
 
 // ----- 공용 그리기 도구 -----
 const OUT = 'rgba(7,8,26,.92)';
@@ -221,6 +227,7 @@ class OculusEye extends Enemy {
     super(slotX - 15, baseY - 15, 30, 30, 3);
     this.boss = boss; this.slotX = slotX; this.baseX = slotX; this.baseY = baseY; this.range = range; this.ph = ph;
     this.heavy = true; this.broken = false; this.respawnT = 0; this.ang = Math.PI / 2; this.sweep = Math.PI / 2; this.z = 2; this.spawnK = 0; this.sees = false; this.lockT = 0;
+    this.ally = false; this.allyK = 0; // 해킹한 아군 카메라 · 빛이 켜지는 정도
   }
   get half() { return this.boss.phase2 ? .3 : .27; }
   update(dt) {
@@ -228,7 +235,10 @@ class OculusEye extends Enemy {
     this.spawnK = Math.min(1, this.spawnK + dt * 2);
     this.lockT = Math.max(0, this.lockT - dt);
     if (this.broken) {
-      this.respawnT -= dt; this.sees = false;
+      this.sees = false;
+      if (this.ally) { this.allyK = Math.min(1, this.allyK + dt * 2.5); return; } // 아군 카메라는 복구되지 않고 그 자리에서 비춘다
+      if (this.canHack() && Input.hit('interact')) { for (const k of KEYMAP.interact) Input.pressed[k] = false; this.boss.hack(this); return; }
+      this.respawnT -= dt;
       if (Math.random() < .2) Particles.add({ x: this.cx + rand(-8, 8), y: this.cy, vx: rand(-40, 40), vy: rand(40, 120), g: 400, life: .4, size: 2, color: '#ffd27a' });
       if (this.respawnT <= 0) { this.broken = false; this.hittable = true; this.hp = this.maxHp; sfx('beep'); UI.flash('#2a1f6a', .12); }
       return;
@@ -249,6 +259,9 @@ class OculusEye extends Enemy {
     this.sees = false;
     if (p && b.active && !b.down) this.sees = this.covers(p.cx, p.cy);
   }
+  canHack() { const p = World.player, b = this.boss; return this.broken && !this.ally && b.active && !b.down && !!p && p.ctrl && !p.downed && !UI.busy() && Math.abs(p.cx - this.cx) < HACK_REACH; }
+  // 아군 빛 기둥(수직 아래 고정)이 몸에 걸치는가
+  allyLights(o) { return this.ally && !this.dead && this.allyK > .4 && o.x < this.cx + ALLY_HALF && o.x + o.w > this.cx - ALLY_HALF && o.y + o.h > this.cy; }
   covers(x, y) { const dx = x - this.cx, dy = y - this.cy; return Math.abs(angDiff(Math.atan2(dy, dx), this.ang)) < this.half && Math.hypot(dx, dy) < this.coneLen() + 40; }
   coneLen() { const gy = this.boss.groundY; return Math.min(700, (gy - this.cy) / Math.max(.3, Math.sin(this.ang))); }
   floorSpot() { const L = this.coneLen(); return { x: this.cx + Math.cos(this.ang) * L, y: this.cy + Math.sin(this.ang) * L }; }
@@ -280,14 +293,16 @@ class OculusEye extends Enemy {
       c.moveTo(this.cx, this.cy); c.lineTo(this.cx + Math.cos(this.ang + this.half) * L, this.cy + Math.sin(this.ang + this.half) * L); c.stroke(); c.setLineDash([]);
       c.restore();
     }
+    if (this.ally) this.drawAllyBeam(c);
+    else if (this.canHack()) this.drawHackHint(c);
     // 눈 본체: 케이블 브래킷 · 회전 서보 링 · 금속 하우징 · 렌즈 · REC 표시등
     c.save(); c.globalAlpha = a; c.translate(this.cx, this.cy);
     const body = c => {
     const hotNow = !this.broken && (this.sees || this.lockT > 0);
     c.beginPath(); c.moveTo(-5, -11); c.lineTo(5, -11); c.lineTo(3.5, -19); c.lineTo(-3.5, -19); c.closePath(); inked(c, '#3a3c55', null, 1);
     c.fillStyle = '#9a9dc0'; c.fillRect(-1.2, -20, 2.4, 3);
-    if (!this.broken) { // 서보 링 (천천히 도는 점선)
-      c.save(); c.strokeStyle = hotNow ? 'rgba(255,120,140,.65)' : 'rgba(170,165,230,.5)'; c.lineWidth = 1.6; c.setLineDash([5, 4]); c.lineDashOffset = -G.t * 9;
+    if (!this.broken || this.ally) { // 서보 링 (천천히 도는 점선)
+      c.save(); c.strokeStyle = this.ally ? ALLY : hotNow ? 'rgba(255,120,140,.65)' : 'rgba(170,165,230,.5)'; c.lineWidth = 1.6; c.setLineDash([5, 4]); c.lineDashOffset = -G.t * 9;
       c.beginPath(); c.ellipse(0, 0, 21, 17.5, 0, 0, 6.2832); c.stroke(); c.restore();
     }
     // 옆 날개(핀)와 안테나
@@ -295,8 +310,11 @@ class OculusEye extends Enemy {
     c.strokeStyle = '#5a5d80'; c.lineWidth = 1.8; c.stroke();
     c.fillStyle = hotNow ? '#ff4d6a' : '#6d70a0'; ell(c, -24, -9.5, 1.6, 1.6); c.fill(); ell(c, 24, -9.5, 1.6, 1.6); c.fill();
     // 하우징 (둥근 캡슐)
-    cel(c, () => { c.beginPath(); c.ellipse(0, 0, 15.5, 13, 0, 0, 6.2832); }, this.broken ? ['#5a5c7e', '#3a3c5a', '#23243c'] : ['#6c7098', '#44476c', '#272942'], 1, hotNow ? 'rgba(255,100,120,.55)' : 'rgba(150,130,255,.35)', 1.4);
-    if (this.broken) {
+    cel(c, () => { c.beginPath(); c.ellipse(0, 0, 15.5, 13, 0, 0, 6.2832); }, this.broken && !this.ally ? ['#5a5c7e', '#3a3c5a', '#23243c'] : ['#6c7098', '#44476c', '#272942'], 1, hotNow ? 'rgba(255,100,120,.55)' : 'rgba(150,130,255,.35)', 1.4);
+    if (this.ally) { // 해킹됨: 청록 렌즈가 아래를 본다
+      lens(c, 0, 1.5, 9.6, { t: G.t, ly: 3, col: ALLY, glow: 0 });
+      c.strokeStyle = ALLY; c.lineWidth = 1.6; c.beginPath(); c.arc(0, 1.5, 12.6, 0, 6.2832); c.stroke();
+    } else if (this.broken) {
       // 깨진 렌즈 · 균열 · 늘어진 전선 · 스파크
       lens(c, 0, 0, 9, { t: 0, col: '#4a4a66', glow: 0, open: .3 });
       c.strokeStyle = '#ffd27a'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-9, -6); c.lineTo(-1, -1); c.lineTo(-5, 4); c.lineTo(5, 7); c.moveTo(-1, -1); c.lineTo(7, -5); c.stroke();
@@ -313,6 +331,25 @@ class OculusEye extends Enemy {
     }
     };
     if (this.flashT > 0) drawFiltered(c, 'brightness(2.2)', -50, -50, 100, 100, body); else body(c);
+    c.restore();
+  }
+  drawAllyBeam(c) {
+    const x = this.cx, y = this.cy, gy = this.boss.groundY, k = this.allyK, h = ALLY_HALF * k;
+    c.save(); c.globalCompositeOperation = 'lighter';
+    const g = c.createLinearGradient(0, y, 0, gy); g.addColorStop(0, 'rgba(95,243,255,.34)'); g.addColorStop(1, 'rgba(95,243,255,.12)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(x - 10, y); c.lineTo(x + 10, y); c.lineTo(x + h, y + 46); c.lineTo(x + h, gy); c.lineTo(x - h, gy); c.lineTo(x - h, y + 46); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(95,243,255,.3)'; ell(c, x, gy, h, 9); c.fill();
+    c.globalCompositeOperation = 'source-over'; c.strokeStyle = 'rgba(160,250,255,.75)'; c.lineWidth = 1.8;
+    c.beginPath(); c.moveTo(x - h, y + 46); c.lineTo(x - h, gy); c.moveTo(x + h, y + 46); c.lineTo(x + h, gy); c.stroke();
+    c.fillStyle = '#d5fbff'; c.strokeStyle = NAVY_D; c.lineWidth = 4; c.font = font(12, true); c.textAlign = 'center'; c.strokeText('아군', x, y - 24); c.fillText('아군', x, y - 24);
+    c.restore();
+  }
+  // 해킹할 수 있을 때: 켜질 범위(수직 아래)를 점선으로 미리 보여 준다
+  drawHackHint(c) {
+    const x = this.cx, y = this.cy, gy = this.boss.groundY;
+    c.save(); c.strokeStyle = 'rgba(95,243,255,.6)'; c.lineWidth = 1.5; c.setLineDash([6, 8]);
+    c.beginPath(); c.moveTo(x - ALLY_HALF, y + 46); c.lineTo(x - ALLY_HALF, gy); c.moveTo(x + ALLY_HALF, y + 46); c.lineTo(x + ALLY_HALF, gy); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#d5fbff'; c.strokeStyle = NAVY_D; c.lineWidth = 5; c.font = font(15, true); c.textAlign = 'center'; c.strokeText('F 해킹', x, y + 50); c.fillText('F 해킹', x, y + 50);
     c.restore();
   }
 }
@@ -462,7 +499,7 @@ class StyxZone extends Entity {
     if (this.boss.down || this.t > this.tele + this.life) { this.dead = true; return; }
     if (this.t < this.tele) return;
     const p = World.player;
-    if (p && p.onGround && Math.abs(p.feet - this.gy) < 6 && p.cx > this.gx - 130 && p.cx < this.gx + 130) { p.stickyT = Math.max(p.stickyT || 0, .12); if (Math.random() < .2) Particles.add({ x: p.cx + rand(-10, 10), y: this.gy - 4, vy: -rand(20, 60), life: .5, size: 3, color: '#a99bff', glow: true }); }
+    if (p && !(p.ferryT > 0) && p.onGround && Math.abs(p.feet - this.gy) < 6 && p.cx > this.gx - 130 && p.cx < this.gx + 130) { p.stickyT = Math.max(p.stickyT || 0, .12); p.styxT = .12; if (Math.random() < .2) Particles.add({ x: p.cx + rand(-10, 10), y: this.gy - 4, vy: -rand(20, 60), life: .5, size: 3, color: '#a99bff', glow: true }); }
     if (Math.random() < .25) Particles.add({ x: this.gx + rand(-120, 120), y: this.gy - 6, vx: rand(-10, 10), vy: -rand(20, 50), life: .8, size: 2.5, color: '#d9d6e8', glow: true });
   }
   draw(c) {
@@ -485,6 +522,35 @@ class StyxZone extends Entity {
   }
 }
 
+// ----- 카론의 동전: 3개를 모으면 뱃삯을 치러 강물이 붙잡지 못한다 -----
+class CharonCoin extends Entity {
+  constructor(boss, x, y) { super(x - 13, y - 13, 26, 26); this.boss = boss; this.z = 5; this.ph = rand(0, 6.28); }
+  update(dt) {
+    super.update(dt);
+    const p = World.player;
+    if (p && !p.downed && overlap(this, p)) { this.dead = true; this.boss.takeCoin(this); }
+  }
+  draw(c) {
+    const x = this.cx, y = this.cy + Math.sin(this.t * 4 + this.ph) * 3, w = 3.5 + Math.abs(Math.cos(this.t * 2.6 + this.ph)) * 8;
+    c.save();
+    c.fillStyle = `rgba(255,214,90,${.14 + .08 * Math.sin(this.t * 5)})`; ell(c, x, y, 19, 19); c.fill();
+    cel(c, () => { c.beginPath(); c.ellipse(x, y, w, 12, 0, 0, 6.2832); }, ['#ffeaa0', '#ffd65a', '#c9962c'], 1, null, 1.8);
+    c.strokeStyle = '#9a6f1c'; c.lineWidth = 1.4; ell(c, x, y, w * .55, 7); c.stroke();
+    c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x, y + 4); c.stroke();
+    c.restore();
+  }
+}
+
+// 스틱스 감속 강화 · 카론의 뱃삯 가속: 프로메가 걸어간 거리를 배율만큼 줄이거나 늘린다 (대시 · 넉백은 그대로)
+const playerUpdate0 = Player.prototype.update;
+Player.prototype.update = function (dt) {
+  const k = this.ferryT > 0 ? FERRY_MUL : this.styxT > 0 ? STYX_MUL : 1, x0 = this.x;
+  playerUpdate0.call(this, dt);
+  if (this.styxT > 0) this.styxT -= dt;
+  if (this.ferryT > 0) { this.ferryT -= dt; if (Math.abs(this.vx) > 80 && Math.random() < dt * 30) Particles.add({ x: this.cx - this.face * 12, y: this.cy + rand(-16, 22), vx: -this.face * 90, life: .35, size: 3, color: '#ffd65a', glow: true }); }
+  if (k !== 1 && !(this.dashT > 0) && !(this.knock > 0)) { const a = World.lv && World.lv.arena, x = x0 + (this.x - x0) * k; this.x = a && k > 1 && this.x !== x0 ? clamp(x, a.x0, a.x1 - this.w) : x; }
+};
+
 // ----- 보스 본체 -----
 class Oculus extends Enemy {
   constructor(x, feetY) {
@@ -500,6 +566,7 @@ class Oculus extends Enemy {
     this.lanceQ = []; this.wait = null; this.sightT = 0; this.exposedSaid = false; this.shieldTold = false; this.alerts = []; this.rerunPath = null; this.lastShown = 0;
     this.veil = 1; this.revealT = 0; // 어둠의 투구: 0 = 완전히 안 보임
     this.dazeCD = 0; this.dazeSaid = false; this.nullT = 0; // 빈사 재발동 대기 · 안내 대사 (새 보스 인스턴스마다 초기화)
+    this.hackTold = false; this.coins = []; this.coinN = 0; this.coinT = COIN_FIRST; this.coinTold = false;
   }
   // 안 보일 때의 말풍선은 위치를 드러내지 않게 화면 위쪽 고정
   bubblePos() { return this.unseen ? { x: World.cam.x + W / 2, y: World.cam.y + 220 } : { x: this.cx, y: this.y - 34 }; }
@@ -508,13 +575,13 @@ class Oculus extends Enemy {
   get revealed() { return !this.active || this.down || this.revealT > 0 || this.state === 'faint' || !this.eyes.some(e => !e.broken && !e.dead); }
   inView(b) {
     const pts = [[b.cx, b.y + 10], [b.cx, b.cy], [b.cx, b.feet - 8], [b.x, b.cy], [b.x + b.w, b.cy]];
-    return this.eyes.some(e => !e.broken && !e.dead && pts.some(([x, y]) => e.covers(x, y)));
+    return this.eyes.some(e => e.allyLights(b) || (!e.broken && !e.dead && pts.some(([x, y]) => e.covers(x, y))));
   }
   updateVeil(b, dt) { b.veil = this.revealed || this.inView(b) ? Math.min(1, b.veil + dt / .2) : 0; } // 사라질 땐 즉시, 나타날 땐 0.2초
   get arena() { const a = World.lv.arena; return a ? a : { x0: 60, x1: World.lv.w - 60 }; }
   get sp() { return this.phase2 ? 1.2 : 1; }
   setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
-  facePlayer() { const p = World.player; if (p) this.face = p.cx > this.cx ? 1 : -1; }
+  facePlayer() { const p = World.aim(); if (p) this.face = p.cx > this.cx ? 1 : -1; }
 
   spawnEyes(n) {
     const a = this.arena, span = a.x1 - a.x0, total = this.eyes.length + n;
@@ -547,6 +614,41 @@ class Oculus extends Enemy {
     this.alerts.push(daze ? { x: this.cx, y: this.y - 10, t: 0, text: '빈사!', col: '#ffd27a' } : { x: e.cx, y: e.cy - 20, t: 0, text: left ? `방벽 약화 (카메라 ${left}대)` : '노출!', col: left ? '#c9c3ff' : '#ffd27a' });
     if (!left && !this.exposedSaid) { this.exposedSaid = true; UI.bubble(this, '…내 눈을, 감히.', 2.2); }
     if (!left) { UI.flash('#ffd27a', .2); sfx('clear'); if (daze) this.startDaze(); }
+    else if (!this.hackTold && this.active) { this.hackTold = true; UI.bubble(World.teus, '부서진 카메라 밑에서 F! 우리 편으로 만들자!', 3); }
+  }
+  // 해킹: 아군 카메라는 한 번에 1대. 이전 것은 부서진 상태로 돌아가 보스가 다시 복구한다
+  hack(e) {
+    for (const o of this.eyes) if (o.ally) { o.ally = false; o.respawnT = this.phase2 ? EYE_REPAIR_P2 : EYE_REPAIR_P1; }
+    e.ally = true; e.allyK = 0;
+    sfx('beep'); Particles.burst(e.cx, e.cy, 22, { color: ALLY, glow: true, max: 280 });
+    this.alerts.push({ x: e.cx, y: e.cy - 26, t: 0, text: '해킹 성공!', col: ALLY });
+  }
+  // 동전 3개를 무작위 자리(바닥 · 점프 높이 · 비계 위)에 흩뿌린다. 서로, 그리고 프로메와 떨어뜨린다
+  spawnCoins() {
+    const a = this.arena, p = World.player, gy = this.groundY, picks = [];
+    for (let i = 0; picks.length < COIN_NEED && i < 300; i++) {
+      let x = rand(a.x0 + 50, a.x1 - 50), y = gy - (Math.random() < .5 ? 28 : rand(90, 140));
+      const o = World.oneway.length && Math.random() < .3 ? World.oneway[Math.floor(Math.random() * World.oneway.length)] : null;
+      if (o) { x = rand(o.x + 20, o.x + o.w - 20); y = o.y - 28; }
+      const gap = i < 200 ? 200 : 60;
+      if (picks.some(q => Math.abs(q.x - x) < gap) || (p && Math.abs(p.cx - x) < gap * .8)) continue;
+      picks.push({ x, y });
+    }
+    this.coinN = 0; this.coins = picks.map(q => World.add(new CharonCoin(this, q.x, q.y)));
+    for (const q of picks) Particles.burst(q.x, q.y, 10, { color: '#ffd65a', glow: true, max: 160 });
+  }
+  takeCoin(k) {
+    const p = World.player; this.coinN++;
+    sfx('beep'); Particles.burst(k.cx, k.cy, 16, { color: '#ffd65a', glow: true, max: 260 });
+    if (this.coinN >= COIN_NEED) {
+      p.ferryT = FERRY_SEC; p.stickyT = 0; p.styxT = 0; this.coins = []; this.coinN = 0; this.coinT = COIN_RESPAWN;
+      UI.flash('#ffd65a', .18); sfx('clear'); this.alerts.push({ x: p.cx, y: p.y - 12, t: 0, text: '뱃삯 지불! 가속', col: '#ffd65a' });
+    } else if (!this.coinTold) { this.coinTold = true; UI.bubble(World.teus, '동전 3개면 강물이 못 붙잡아!', 2.6); }
+  }
+  updateCoins(dt) {
+    const p = World.player;
+    if (!this.active || this.down || !p || p.ferryT > 0 || this.coins.some(k => !k.dead)) return;
+    if ((this.coinT -= dt) <= 0) this.spawnCoins();
   }
   canDaze() { return this.active && !this.down && this.dazeCD <= 0 && this.state !== 'faint'; }
   // 빈사: 진행 중이던 패턴을 안전하게 끊고 쓰러져 떤다 (이미 소환된 창 · 케르베로스 · 유령 · 스틱스는 그대로 남는다)
@@ -612,7 +714,8 @@ class Oculus extends Enemy {
     for (const e of this.eyes) e.dead = true;
     for (const d of this.decoys) d.dead = true;
     this.eyes = []; this.decoys = []; this.lanceQ = []; this.rec = []; this.alerts = [];
-    for (const e of World.ents) if (e instanceof ShadowLance || e instanceof GhostStrike || e instanceof CerberusWave || e instanceof StyxZone) e.dead = true;
+    for (const e of World.ents) if (e instanceof ShadowLance || e instanceof GhostStrike || e instanceof CerberusWave || e instanceof StyxZone || e instanceof CharonCoin) e.dead = true;
+    this.coins = []; if (World.player) { World.player.ferryT = 0; World.player.styxT = 0; }
   }
   die() {
     this.hp = 0; this.down = true; this.active = false; this.veil = 1;
@@ -626,7 +729,7 @@ class Oculus extends Enemy {
 
   // 마지막 관측 위치 (사각지대에 숨으면 오큘러스는 여기를 공격한다)
   updateSight(dt) {
-    const p = World.player;
+    const p = World.player, q = World.aim(); // q: 겨눌 대상(미끼가 있으면 미끼)
     this.alerts = this.alerts.filter(a => (a.t += dt) < 1.4);
     if (!this.active || this.down || !p) return;
     const alive = this.eyes.filter(e => !e.broken && !e.dead);
@@ -635,11 +738,11 @@ class Oculus extends Enemy {
     const rate = see ? (.5 + .22 * (see - 1)) * (this.phase2 ? 1.3 : 1) : -.6;
     this.watch = clamp(this.watch + rate * dt, 0, 1);
     if (this.aliveN > 0) {
-      if (this.watch >= .25) { this.known = { x: p.cx, y: p.cy, t: 0 }; this.lastShown = 0; }
+      if (this.watch >= .25) { this.known = { x: q.cx, y: q.cy, t: 0 }; this.lastShown = 0; }
       else this.known.t += dt;
     } else { // 카메라가 모두 꺼지면 육안으로만 (1.4초에 한 번, 오차 포함)
       this.sightT -= dt; this.known.t += dt;
-      if (this.sightT <= 0) { this.sightT = 1.4; this.known = { x: p.cx + rand(-70, 70), y: p.cy, t: 0 }; }
+      if (this.sightT <= 0) { this.sightT = 1.4; this.known = { x: q.cx + rand(-70, 70), y: q.cy, t: 0 }; }
     }
     this.lockCD = Math.max(0, this.lockCD - dt);
     if (this.watch >= 1 && this.lockCD <= 0 && this.aliveN > 0) this.triggerLock();
@@ -660,6 +763,7 @@ class Oculus extends Enemy {
     this.st += dt; this.dazeCD = Math.max(0, this.dazeCD - dt); this.nullT = Math.max(0, this.nullT - dt);
     if (this.active && !this.spawned) { this.spawned = true; this.spawnEyes(3); if (p) this.known = { x: p.cx, y: p.cy, t: 0 }; this.st = 0; this.revealT = .8; }
     this.updateSight(dt);
+    this.updateCoins(dt);
     this.decoys = this.decoys.filter(d => !d.dead);
     let grav = true;
     const K = this.known;
@@ -756,7 +860,7 @@ class Oculus extends Enemy {
       // --- 케르베로스 ---
       case 'houndCall':
         this.vx = 0; this.charge = true; this.facePlayer();
-        if (this.st > .4 && !this.spawnedG) { this.spawnedG = true; const side = p.cx < (a.x0 + a.x1) / 2 ? 1 : -1; this.wait = World.add(new CerberusWave(this, side)); UI.bubble(this, '케르베로스.', 1.2); }
+        if (this.st > .4 && !this.spawnedG) { this.spawnedG = true; const side = World.aim().cx < (a.x0 + a.x1) / 2 ? 1 : -1; this.wait = World.add(new CerberusWave(this, side)); UI.bubble(this, '케르베로스.', 1.2); }
         if (this.spawnedG && (!this.wait || this.wait.dead || this.st > 6)) { this.spawnedG = false; this.recover(.7); }
         break;
       // --- 스틱스 강: 카메라 불빛이 닿는 바닥 ---
@@ -792,6 +896,7 @@ class Oculus extends Enemy {
       World.dark = lerp(World.dark || 0, target, 1 - Math.pow(.05, dt));
       const L = [];
       for (const e of this.eyes) {
+        if (e.ally && !e.dead) L.push({ x: e.cx, y: e.cy, r: 50, a: .9 }, { x: e.cx, y: (e.cy + this.groundY) / 2, r: 110, a: .75 * e.allyK }, { x: e.cx, y: this.groundY - 40, r: 120, a: .85 * e.allyK });
         if (e.broken || e.dead) continue;
         L.push({ x: e.cx, y: e.cy, r: 50, a: .9 });
         const f = e.floorSpot(), m = { x: (e.cx + f.x) / 2, y: (e.cy + f.y) / 2 };
@@ -803,6 +908,7 @@ class Oculus extends Enemy {
         else if (e instanceof GhostStrike && e.wait <= 0) L.push({ x: e.x + 12, y: e.y + 30, r: 80, a: .75 });
         else if (e instanceof CerberusWave && e.t >= e.tele) L.push({ x: e.x + 60, y: e.y + 28, r: 100, a: .8 });
         else if (e instanceof StyxZone) L.push({ x: e.gx, y: e.gy - 10, r: 110, a: .55 });
+        else if (e instanceof CharonCoin) L.push({ x: e.cx, y: e.cy, r: 48, a: .8 });
       }
       World.lights = L;
     }
@@ -838,6 +944,18 @@ class Oculus extends Enemy {
       c.fillStyle = w > .7 ? '#ff4d6a' : w > .3 ? '#ffb347' : '#a99bff'; rrect(c, bx, by + 3, Math.max(8, bw * w), 8, 4); c.fill();
       c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(bx + bw * .25, by + 1); c.lineTo(bx + bw * .25, by + 13); c.stroke();
       c.fillStyle = '#d9d6e8'; c.font = font(10); c.textAlign = 'right'; c.fillText('관측도', bx + bw, by - 3); c.restore();
+      // 카론의 동전: 모은 수 / 효과 남은 시간
+      const ferry = p ? p.ferryT || 0 : 0;
+      if (ferry > 0 || this.coins.some(k => !k.dead)) {
+        const cy = by + 34;
+        c.save(); c.fillStyle = 'rgba(0,0,0,.5)'; rrect(c, bx + 66, cy - 12, 168, 24, 8); c.fill(); c.font = font(12, true); c.textAlign = 'left'; c.fillStyle = '#ffe9a8';
+        if (ferry > 0) { c.textAlign = 'center'; c.fillText(`뱃삯 — 가속 ${Math.ceil(ferry)}초`, bx + bw / 2, cy + 4); }
+        else {
+          c.fillText('카론의 동전', bx + 76, cy + 4);
+          for (let i = 0; i < COIN_NEED; i++) { ell(c, bx + 172 + i * 20, cy, 7, 7); c.fillStyle = i < this.coinN ? '#ffd65a' : '#3a3350'; c.fill(); c.strokeStyle = '#c9962c'; c.lineWidth = 1.5; c.stroke(); }
+        }
+        c.restore();
+      }
     }
     // 알림 글자
     for (const al of this.alerts) { const k = al.t / 1.4; c.save(); c.globalAlpha = 1 - k; c.fillStyle = al.col; c.strokeStyle = '#05060f'; c.lineWidth = 4; c.font = font(18, true); c.textAlign = 'center'; c.strokeText(al.text, al.x, al.y - 40 * k); c.fillText(al.text, al.x, al.y - 40 * k); c.restore(); }
@@ -1001,7 +1119,7 @@ THEMES.underground = {
 // ----- 등록 -----
 BOSSES.oculus = {
   id: 'oculus', order: 4, name: '오큘러스', title: '데미우르고스 오큘러스', ref: '하데스', place: '나디르 지하',
-  desc: '감시 카메라의 주인. 불빛 밖에선 모습이 사라지고, 오래 비치면 그림자 창이 솟는다. 카메라를 부숴 방벽을 걷어라. 카메라를 전부 부수면 빈사 상태가 되어 잠시 공격을 멈추고 피해를 ×1.6으로 받는다. 케르베로스를 부린다.',
+  desc: '감시 카메라의 주인. 불빛 밖에선 모습이 사라지고, 오래 비치면 그림자 창이 솟는다. 카메라를 부숴 방벽을 걷어라. 카메라를 전부 부수면 빈사 상태가 되어 잠시 공격을 멈추고 피해를 ×1.6으로 받는다. 부서진 카메라 아래에서 F로 해킹할 수 있다. 케르베로스를 부린다.',
   stars: 4, theme: 'underground', music: 'boss', spawnX: 1150, color: '#7a7dff',
   cls: () => Oculus,
   portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s * .8, s * .8); drawOculus(c, 0, 0, -1, { t: G.t, portrait: true }); c.restore(); }, // 카드 높이에 맞춰 약간 줄여 그린다
@@ -1012,6 +1130,6 @@ BOSSES.oculus = {
 SPK.oculus = { name: '오큘러스', color: '#9ea2ff', head: (c) => { c.save(); c.translate(0, 84.6); c.scale(.85, .85); drawOculus(c, 0, 0, 1, { t: G.t }); c.restore(); } };
 
 // QA 전용: 렌더링 검증용 노출 (게임에서는 정의되지 않는다)
-if (typeof __GFX !== 'undefined') globalThis.__oculusGfx = { drawOculus, lens, ShadowLance, OculusEye, OculusDecoy, CerberusWave, StyxZone, GhostStrike };
+if (typeof __GFX !== 'undefined') globalThis.__oculusGfx = { drawOculus, lens, ShadowLance, OculusEye, OculusDecoy, CerberusWave, StyxZone, GhostStrike, CharonCoin };
 
 })();

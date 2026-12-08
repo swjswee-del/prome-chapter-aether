@@ -9,7 +9,18 @@
   const LINK_NAMES = ['반사 모드', '수리 모드', '방벽 모드'];
   const LINK_DESC = ['연결 안 된 개체를 치면 피해가 줄어든 뒤 반사돼요', '연결 안 된 개체를 치면 이페스가 회복해요', '연결 안 된 개체는 방벽에 막히고, 몸이 얼어붙어요'];
   const TOWER_H = 260, TOWER_W = 70;
+  const HOLD_FEET = 232;     // 집게에 들린 판도라의 발 높이
   const REDUCE = .35;        // 연결되지 않은 개체가 받는 피해 배율
+  const NAVY = '#141a38';
+  const HEAL_MUL = 5, HEAL_BANK = 5, HEAL_REGEN = 4;          // 수리 모드: 줄어든 피해 x 배수 회복 · 적립 상한 · 초당 충전
+  const CHILL_SEC = 2.0, CHILL_CD = 2.6;                      // 방벽 모드: 동결(둔화) 시간 · 재적용 간격
+  const AZ = 55, ANVIL_STUN = 1.2;                            // 2페이즈 모루: 타격 범위 반폭 · 프로메 기절 시간
+  const FRENZY_MAX = 2;                                       // 동시에 강화되는 판도라 수
+  const EYE_LOCK = .55, EYE_FIRE = .85, EYE_CD = 4;           // 눈 레이저: 조준 고정 · 발사 시점 · 재사용 간격
+  const DRONE_FEET = 450, DRONE_WIND = .8;                    // 비행 판도라: 평소 고도 · 사격 예고
+  const COLLAPSE_SEC = 1.5;                                   // 2페이즈 발판 붕괴 예고
+  const EV_FIRST = 14, EV_EVERY = 38, EV_WARN = 2.4, EV_RISE = 6.5, EV_LAVA = 96, EV_MINFLOOR = 70, EV_OPEN = 7, EV_CAP = 24, EV_CRACK = 1.3, EV_SURGE = 1.1, EV_FLOOD = 200, EV_FLOOD_DMG = 3;
+  const VALVE_X = 380, VALVE_Y = 422, CRATES = [[500, 480, 130], [760, 480, 130], [1020, 480, 130]];
   const rgbOf = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const rgba = (h, a) => { const [r, g, b] = rgbOf(h); return `rgba(${r},${g},${b},${a})`; };
 
@@ -47,7 +58,7 @@
   class IfesReflectBolt extends Entity {
     constructor(x, y, amt, color) {
       super(x - 7, y - 7, 14, 14); this.amt = amt; this.color = color; this.z = 7; this.trail = [];
-      const p = World.player, a = p ? Math.atan2(p.cy - y, p.cx - x) : 0; this.vx = Math.cos(a) * 500; this.vy = Math.sin(a) * 500;
+      const p = World.aim(), a = p ? Math.atan2(p.cy - y, p.cx - x) : 0; this.vx = Math.cos(a) * 500; this.vy = Math.sin(a) * 500;
     }
     update(dt) {
       super.update(dt); const p = World.player; if (!p) { this.dead = true; return; }
@@ -66,24 +77,33 @@
     }
   }
   // 모루 낙하 (헤파이스토스의 대장간): 예고 → 낙하 → 충격파
+  // volley(2페이즈 5연): 표식이 한꺼번에 뜨고 차례로 떨어진다. 충격파 없이 표시된 칸만 위험하며, 맞으면 기절 · 칸 안의 판도라는 강화
   class IfesAnvilStrike extends Entity {
-    constructor(tx, gy, boss, delay) { super(tx - 32, -140, 64, 36); this.tx = tx; this.gy = gy; this.boss = boss; this.delay = delay; this.phase = 'wait'; this.pt = 0; this.vy = 0; this.z = 6; this.hitDone = false; this.ringHit = false; }
+    constructor(tx, gy, boss, delay, volley = null) { super(tx - 32, -140, 64, 36); this.tx = tx; this.gy = gy; this.boss = boss; this.delay = delay; this.volley = volley; this.phase = volley ? 'mark' : 'wait'; this.markT = volley ? .9 + delay : .8; this.pt = 0; this.vy = 0; this.z = 6; this.hitDone = false; this.ringHit = false; }
+    strike(p) {
+      if (this.hitDone || !p.damage(2, { cx: this.tx, x: this.tx })) return;
+      this.hitDone = true; if (this.volley) this.boss.anvilStun(this.volley);
+    }
     update(dt) {
       super.update(dt); const p = World.player;
       if (this.phase === 'wait') { this.delay -= dt; if (this.delay <= 0) { this.phase = 'mark'; this.pt = 0; sfx('warn'); } return; }
       this.pt += dt;
-      if (this.phase === 'mark') { if (this.pt >= .8) { this.phase = 'fall'; this.pt = 0; this.vy = 0; } }
+      if (this.phase === 'mark') { if (this.pt >= this.markT) { this.phase = 'fall'; this.pt = 0; this.vy = 0; } }
       else if (this.phase === 'fall') {
         this.vy += 4200 * dt; this.y += this.vy * dt;
-        if (!this.hitDone && p && overlap(this, p)) { if (p.damage(2, { cx: this.tx, x: this.tx })) this.hitDone = true; }
+        if (p && overlap(this, p)) this.strike(p);
         if (this.y + this.h >= this.gy - 2) {
           this.y = this.gy - this.h - 2; this.phase = 'impact'; this.pt = 0; sfx('boom'); World.shake(7, .25);
           Particles.burst(this.tx, this.gy - 6, 20, { color: '#ffb36a', glow: true, max: 340, g: 500 });
           Particles.burst(this.tx, this.gy - 6, 8, { color: '#d4af37', max: 260, g: 600, size: 5 });
+          if (this.volley) {
+            if (p && Math.abs(p.cx - this.tx) < AZ + p.w / 2 && p.feet > this.gy - 100) this.strike(p);
+            for (const u of this.boss.units) if (!u.dead && Math.abs(u.cx - this.tx) < AZ + u.w / 2) this.boss.empower(u);
+          }
         }
       } else if (this.phase === 'impact') {
         const r = 130 * clamp(this.pt / .35, 0, 1);
-        if (!this.ringHit && p && p.feet > this.gy - 34 && Math.abs(p.cx - this.tx) < r + 10 && this.pt > .04) { if (p.damage(1, { cx: this.tx, x: this.tx })) this.ringHit = true; }
+        if (!this.volley && !this.ringHit && p && p.feet > this.gy - 34 && Math.abs(p.cx - this.tx) < r + 10 && this.pt > .04) { if (p.damage(1, { cx: this.tx, x: this.tx })) this.ringHit = true; }
         if (this.pt > .5) this.dead = true;
       }
     }
@@ -91,16 +111,23 @@
       if (this.phase === 'wait') return;
       const gy = this.gy;
       if (this.phase === 'mark' || this.phase === 'fall') {
-        const k = this.phase === 'mark' ? clamp(this.pt / .8, 0, 1) : 1;
-        c.save(); c.strokeStyle = `rgba(255,190,90,${.4 + .5 * k})`; c.lineWidth = 2.5; c.shadowColor = '#ffb36a'; c.shadowBlur = 10;
-        ell(c, this.tx, gy - 2, 50 - 12 * k, 9); c.stroke(); c.setLineDash([10, 9]); c.beginPath(); c.moveTo(this.tx, 0); c.lineTo(this.tx, gy - 10); c.stroke(); c.setLineDash([]);
+        const k = this.phase === 'mark' ? clamp(this.pt / this.markT, 0, 1) : 1;
+        c.save();
+        if (this.volley) {
+          c.fillStyle = `rgba(255,150,60,${.14 + .22 * k})`; c.fillRect(this.tx - AZ, gy - 100, AZ * 2, 100);
+          c.setLineDash([9, 7]); c.lineWidth = 2.5; c.strokeStyle = '#ffd27a'; c.strokeRect(this.tx - AZ, gy - 100, AZ * 2, 100); c.setLineDash([]);
+          c.fillStyle = NAVY; c.fillRect(this.tx - AZ, gy - 7, AZ * 2, 9); c.fillStyle = k > .75 && Math.sin(G.t * 30) > 0 ? '#ffffff' : '#ff8a3c'; c.fillRect(this.tx - AZ + 2, gy - 5, (AZ * 2 - 4) * k, 5);
+          label(c, '기절', this.tx, gy - 80, '#ffe14d', 14);
+        }
+        c.strokeStyle = `rgba(255,190,90,${.4 + .5 * k})`; c.lineWidth = 2.5;
+        ell(c, this.tx, gy - 2, 50 - 12 * k, 9); c.stroke(); c.setLineDash([10, 9]); c.beginPath(); c.moveTo(this.tx, 0); c.lineTo(this.tx, gy - (this.volley ? 100 : 10)); c.stroke(); c.setLineDash([]);
         c.globalAlpha = .25 + .45 * k; this.drawAnvil(c, this.tx, 60 + 6 * Math.sin(G.t * 12)); c.restore();
       }
       if (this.phase === 'fall' || this.phase === 'impact') { c.save(); this.drawAnvil(c, this.cx, this.y + this.h * .55); c.restore(); }
       if (this.phase === 'impact') {
         const k = clamp(this.pt / .35, 0, 1);
-        c.save(); c.strokeStyle = `rgba(255,190,90,${1 - k * .7})`; c.lineWidth = 6 * (1 - k) + 2; c.shadowColor = '#ffb36a'; c.shadowBlur = 16;
-        ell(c, this.tx, gy - 4, 130 * k, 12 * k + 3); c.stroke(); c.restore();
+        c.save(); c.strokeStyle = `rgba(255,190,90,${1 - k * .7})`; c.lineWidth = 6 * (1 - k) + 2;
+        ell(c, this.tx, gy - 4, (this.volley ? AZ : 130) * k, 12 * k + 3); c.stroke(); c.restore();
       }
     }
     drawAnvil(c, x, y) {
@@ -160,6 +187,123 @@
     if (o.line !== false) { c.beginPath(); path(c); c.strokeStyle = o.ol || OUT; c.lineWidth = o.lw || 1.3; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke(); }
   }
   const stroke = (c, col, w, fn) => { c.beginPath(); fn(c); c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke(); };
+
+  // 겨눌 위치(미끼 모듈 대비). 피해 판정은 항상 World.player
+  const tgt = () => World.aim ? World.aim() : World.player;
+  // 한 줄 배치: n 개를 gap 간격으로, 하나는 center 위에 오게 하되 [lo, hi] 안에 넣는다
+  function rowXs(center, n, gap, lo, hi) {
+    const span = (n - 1) * gap, cx = clamp(center, lo, hi);
+    const kmin = Math.max(0, Math.ceil((cx + span - hi) / gap)), kmax = Math.min(n - 1, Math.floor((cx - lo) / gap));
+    const x0 = kmin <= kmax ? cx - clamp(Math.floor((n - 1) / 2), kmin, kmax) * gap : clamp(cx - span / 2, lo, hi - span);
+    return Array.from({ length: n }, (_, i) => x0 + i * gap);
+  }
+  // 외곽선 글자
+  function label(c, s, x, y, col, size) {
+    c.save(); c.textAlign = 'center'; c.lineJoin = 'round'; c.font = font(size, true); c.lineWidth = 5; c.strokeStyle = NAVY; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); c.restore();
+  }
+  // 인형 뽑기식 집게: 천장 줄 + 모터 상자 + 두 갈래 발톱 (x, y = 잡는 지점)
+  function drawClaw(c, x, y, closed) {
+    const top = World.cam.y - 30;
+    c.save();
+    stroke(c, NAVY, 7, c2 => { c2.moveTo(x, top); c2.lineTo(x, y - 24); }); stroke(c, '#8d94a1', 3, c2 => { c2.moveTo(x, top); c2.lineTo(x, y - 24); });
+    shaded(c, c2 => rr(c2, x - 16, y - 28, 32, 18, 5), '#e0b84a', [x - 16, y - 28, x + 16, y - 10], { ol: NAVY, lw: 2.5 });
+    const spread = closed ? 18 : 30;
+    for (const s of [-1, 1]) {
+      stroke(c, NAVY, 10, c2 => { c2.moveTo(x + s * 10, y - 12); c2.quadraticCurveTo(x + s * (spread + 12), y, x + s * spread, y + 20); c2.lineTo(x + s * (spread - 9), y + 27); });
+      stroke(c, '#c9ced6', 5, c2 => { c2.moveTo(x + s * 10, y - 12); c2.quadraticCurveTo(x + s * (spread + 12), y, x + s * spread, y + 20); c2.lineTo(x + s * (spread - 9), y + 27); });
+    }
+    c.fillStyle = NAVY; ell(c, x, y - 19, 4, 4); c.fill();
+    c.restore();
+  }
+
+  // 본체를 직접 때리면: 판도라가 눈에서 레이저를 한 번 쏜다 (점선 조준 0.55초 → 고정 0.3초 → 발사)
+  class IfesEyeLaser extends Entity {
+    constructor(unit) { super(unit.cx, unit.y, 1, 1); this.unit = unit; this.ang = unit.face > 0 ? 0 : Math.PI; this.hitDone = false; this.fired = false; this.z = 7; this.aimAt(); }
+    get eye() { const u = this.unit; return u.flying ? { x: u.cx + u.face * 6, y: u.y + 15 } : { x: u.cx + u.face * 8, y: u.feet - 64 }; }
+    aimAt() { const t = tgt(); if (!t) return; const e = this.eye; this.ang = Math.atan2(t.cy - e.y, t.cx - e.x); }
+    end() { const e = this.eye, dx = Math.cos(this.ang), dy = Math.sin(this.ang); let len = 1500; if (dy > .001) len = Math.min(len, Math.max(0, this.unit.groundY - e.y) / dy); return { x: e.x + dx * len, y: e.y + dy * len }; }
+    update(dt) {
+      super.update(dt);
+      const u = this.unit, p = World.player;
+      if (u.dead || u.state === 'downed' || u.state === 'repair' || u.state === 'off' || u.state === 'held') { this.dead = true; return; }
+      if (this.t < EYE_LOCK) this.aimAt();
+      if (!this.fired && this.t >= EYE_FIRE) { this.fired = true; sfx('snipe'); }
+      if (this.fired && !this.hitDone && this.t < EYE_FIRE + .18 && p) {
+        const e = this.eye, end = this.end();
+        if (segDist(p.cx, p.cy, e.x, e.y, end.x, end.y) < 20) { if (p.damage(1, { cx: e.x, x: e.x })) this.hitDone = true; }
+      }
+      if (this.t >= EYE_FIRE + .25) this.dead = true;
+    }
+    draw(c) {
+      const e = this.eye, end = this.end(), locked = this.t >= EYE_LOCK;
+      c.save(); c.lineCap = 'round';
+      if (!this.fired) {
+        c.setLineDash(locked ? [] : [9, 7]);
+        stroke(c, NAVY, locked ? 6 : 4.5, c2 => { c2.moveTo(e.x, e.y); c2.lineTo(end.x, end.y); });
+        stroke(c, locked && Math.sin(G.t * 40) > 0 ? '#ffffff' : '#ff4d5e', locked ? 3 : 2, c2 => { c2.moveTo(e.x, e.y); c2.lineTo(end.x, end.y); });
+        c.setLineDash([]); c.fillStyle = '#ff4d5e'; ell(c, e.x, e.y, 5 + 4 * clamp(this.t / EYE_FIRE, 0, 1), 4); c.fill();
+      } else {
+        const k = 1 - clamp((this.t - EYE_FIRE) / .25, 0, 1);
+        stroke(c, NAVY, 13 * k + 3, c2 => { c2.moveTo(e.x, e.y); c2.lineTo(end.x, end.y); });
+        stroke(c, '#ff4d5e', 9 * k + 1, c2 => { c2.moveTo(e.x, e.y); c2.lineTo(end.x, end.y); });
+        stroke(c, '#ffffff', 3 * k + .5, c2 => { c2.moveTo(e.x, e.y); c2.lineTo(end.x, end.y); });
+      }
+      c.restore();
+    }
+  }
+
+  // 냉각 밸브 (용광로 사건): 저격 1발 또는 근접 3타로 연다
+  class IfesValve extends Enemy {
+    constructor(boss) { super(VALVE_X - 24, VALVE_Y - 24, 48, 48, 999); this.boss = boss; this.heavy = true; this.hittable = false; this.gauge = 0; this.spin = 0; this.z = 3; this.opened = false; }
+    hurt(dmg, src, o = {}) {
+      if (!this.hittable || o.kb === undefined) return;
+      this.gauge += o.shot ? 3 : 1; this.flashT = .12; sfx('hit'); World.shake(3, .1);
+      Particles.burst(this.cx, this.cy, 10, { color: '#cfefff', glow: true, max: 240 });
+      if (this.gauge >= 3) { this.hittable = false; this.opened = true; this.boss.valveOpened(); }
+    }
+    update(dt) { Entity.prototype.update.call(this, dt); this.spin += dt * (this.opened ? 9 : 0); }
+    draw(c) {
+      const E = this.boss.ev, rise = E && E.phase === 'warn' ? clamp((E.t - .5) / 1.2, 0, 1) : 1, x = this.cx, y = lerp(this.boss.groundY + 20, this.cy, rise), gy = this.boss.groundY;
+      c.save();
+      stroke(c, NAVY, 16, c2 => { c2.moveTo(x, gy); c2.lineTo(x, y); }); stroke(c, '#7c828e', 10, c2 => { c2.moveTo(x, gy); c2.lineTo(x, y); }); stroke(c, '#c9ced6', 3, c2 => { c2.moveTo(x - 3, gy); c2.lineTo(x - 3, y); });
+      c.translate(x, y); c.rotate(this.spin + this.gauge * .8);
+      const col = this.opened ? '#6ad8ff' : (this.flashT > 0 ? '#ffffff' : '#e8483f');
+      stroke(c, NAVY, 11, c2 => c2.arc(0, 0, 21, 0, Math.PI * 2)); stroke(c, col, 6, c2 => c2.arc(0, 0, 21, 0, Math.PI * 2));
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; stroke(c, NAVY, 7, c2 => { c2.moveTo(0, 0); c2.lineTo(Math.cos(a) * 20, Math.sin(a) * 20); }); stroke(c, col, 3.5, c2 => { c2.moveTo(0, 0); c2.lineTo(Math.cos(a) * 20, Math.sin(a) * 20); }); }
+      c.fillStyle = '#e0b84a'; ell(c, 0, 0, 6, 6); c.fill();
+      c.restore();
+      if (this.hittable) {
+        const k = .5 + .5 * Math.sin(G.t * 10);
+        stroke(c, `rgba(207,239,255,${.4 + .6 * k})`, 3, c2 => c2.arc(x, y, 30 + 5 * k, 0, Math.PI * 2));
+        label(c, '냉각 밸브 · 저격!', x, y - 46, '#cfefff', 17);
+        for (let i = 0; i < 3; i++) { c.fillStyle = NAVY; c.fillRect(x - 29 + i * 20, y - 40, 18, 8); c.fillStyle = i < this.gauge ? '#ffd34d' : '#4a5070'; c.fillRect(x - 27 + i * 20, y - 38, 14, 4); }
+      }
+    }
+  }
+
+  // 쇳물: 차오르는 동안은 프로메 앞(z 6), 굳으면 발판(z 2)
+  class IfesLava extends Entity {
+    constructor(boss) { const x0 = (World.lv.arena ? World.lv.arena.x0 : 60); super(x0, boss.groundY, boss.towerX - TOWER_W / 2 - x0, 0); this.boss = boss; this.level = 0; this.hard = false; this.crack = 0; this.z = 6; }
+    get top() { return this.boss.groundY - this.level; }
+    draw(c) {
+      if (this.level <= .5) return;
+      const x0 = this.x, w = this.w, gy = this.boss.groundY, y0 = this.top, T = G.t;
+      const wave = (x, off) => y0 + off + (this.hard ? Math.sin(x * .11) * 1.5 : Math.sin(x * .045 + T * 5 + off) * 4);
+      const body = (off, col) => { c.beginPath(); c.moveTo(x0, gy + 2); for (let x = 0; x <= w; x += 14) c.lineTo(x0 + x, wave(x, off)); c.lineTo(x0 + w, wave(w, off)); c.lineTo(x0 + w, gy + 2); c.closePath(); c.fillStyle = col; c.fill(); };
+      c.save();
+      const cols = this.hard ? ['#8a869a', '#5f5b6e', '#3d394a'] : ['#ffd65a', '#ff7a28', '#b8341c'];
+      body(0, cols[0]); body(Math.min(12, this.level * .2), cols[1]); body(this.level * .6, cols[2]);
+      c.beginPath(); for (let x = 0; x <= w; x += 14) c.lineTo(x0 + x, wave(x, 0)); c.lineTo(x0 + w, wave(w, 0)); c.strokeStyle = NAVY; c.lineWidth = 3.5; c.stroke();
+      if (this.hard) {
+        c.fillStyle = '#cfefff'; c.fillRect(x0, y0 - 2, w, 3);
+        const blink = this.crack > 0 && Math.sin(T * 26) > 0;
+        for (let x = 40; x < w; x += this.crack > 0 ? 46 : 92) stroke(c, blink ? '#ffd65a' : (this.crack > 0 ? '#ff7a28' : NAVY), this.crack > 0 ? 3 : 2, c2 => { c2.moveTo(x0 + x, y0 + 2); c2.lineTo(x0 + x + 12, y0 + this.level * .4); c2.lineTo(x0 + x + 2, y0 + this.level * .75); });
+      } else {
+        c.fillStyle = '#fff2b8'; for (let i = 0; i < 14; i++) { const k = (T * .9 + hr(i)) % 1; ell(c, x0 + hr(i + 20) * w, y0 + 10 - k * 8, 5 * (1 - k) + 1, 4 * (1 - k) + 1); c.fill(); }
+      }
+      c.restore();
+    }
+  }
 
   // ----- 판도라의 항아리 (피토스): 2페이즈에 뚜껑이 열리며 불씨가 새어 나온다 -----
   function drawJar(c, x, y, open, t) {
@@ -364,8 +508,43 @@
     }
     get sp() { return this.boss.phase2 ? 1.18 : 1; }
     setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
+    // 모루에 맞은 판도라: 잠깐 강화되어 프로메에게 다가오며 3연속 베기
+    empower() {
+      if (this.state !== 'walk' && this.state !== 'wind' && this.state !== 'slash') return false;
+      this.setState('frenzy'); this.fz = { step: 'charge', t: 0, n: 0 }; this.vx = 0; this.wave = null; sfx('alarm');
+      this.boss.fx('text', this.cx, this.y - 24, { text: '강화!', color: '#ffb347', size: 20 });
+      return true;
+    }
+    frenzy(dt) {
+      const F = this.fz, p = World.player, t = tgt(), dx = t ? t.cx - this.cx : 0;
+      F.t += dt;
+      if (F.step === 'charge') { this.vx = 0; this.face = dx > 0 ? 1 : -1; if (F.t > .8) { F.step = 'wind'; F.t = 0; sfx('warn'); } }
+      else if (F.step === 'wind') {
+        this.face = dx > 0 ? 1 : -1; this.vx = Math.abs(dx) > 70 ? this.face * 300 : this.vx * .6;
+        if (F.t > .38) { F.step = 'slash'; F.t = 0; this.hitDone = false; this.vx = this.face * 520; sfx('slash'); }
+      } else if (F.step === 'slash') {
+        this.vx *= .9;
+        const box = { x: this.face > 0 ? this.cx : this.cx - 72, y: this.y + this.h / 2 - 24, w: 72, h: 44 };
+        if (!this.hitDone && F.t < .24 && p && overlap(box, p)) { if (p.damage(1, this)) this.hitDone = true; }
+        if (F.t > .3) { F.n++; F.t = 0; F.step = F.n < 3 ? 'wind' : 'rest'; if (F.n < 3) sfx('warn'); }
+      } else {
+        this.vx *= .8;
+        if (F.t > 1) { this.fz = null; this.setState('walk'); this.cd = 1.5; }
+      }
+    }
+    // 집게에 잡혀 위로 끌려 올라간다 (용광로 사건의 예고). 잡힌 동안은 때릴 수 없다
+    grab(slotX) {
+      const was = this.state === 'downed' || this.state === 'repair';
+      this.wasDown = was; this.linked = false; this.wave = null; this.fz = null; this.koT = 0; this.hittable = false; this.frenzyOnLand = false;
+      this.setState('held'); this.vx = 0; this.vy = 0; this.from = { x: this.x, y: this.y }; this.slotX = slotX - this.w / 2;
+    }
+    release(frenzy) {
+      if (this.state !== 'held') return;
+      this.hittable = true; this.onGround = false; this.vy = 0; this.frenzyOnLand = frenzy && !this.wasDown;
+      this.setState(this.wasDown ? 'downed' : 'drop'); this.cd = 1.2;
+    }
     hurt(dmg, src, o = {}) {
-      if (this.state === 'off' || this.state === 'drop') return;
+      if (this.state === 'off' || this.state === 'drop' || this.state === 'held') return;
       if (this.state === 'downed' || this.state === 'repair') {
         // 빈사 상태: 피해 없음, 불꽃만 튐
         this.flashT = .06; Particles.burst(this.cx, this.cy, 4, { color: '#ffb36a', max: 160 }); sfx('step');
@@ -393,13 +572,21 @@
     shutdown() { this.linked = false; this.hittable = false; this.wave = null; this.setState('off'); }
     update(dt) {
       Entity.prototype.update.call(this, dt);
-      const p = World.player, B = this.boss;
+      const p = World.player, B = this.boss, t = tgt();
       this.st += dt; this.stun = Math.max(0, this.stun - dt);
       const ax0 = (World.lv.arena ? World.lv.arena.x0 : 60) + 10, ax1 = B.towerX - TOWER_W / 2 - 50;
-      const dx = p ? p.cx - this.cx : 0, dist = Math.abs(dx);
+      const dx = t ? t.cx - this.cx : 0, dist = Math.abs(dx);
+      if (this.state === 'held') {
+        const k = clamp((this.st - .7) / 1, 0, 1), e = k * k * (3 - 2 * k);
+        this.x = lerp(this.from.x, this.slotX, e); this.y = lerp(this.from.y, HOLD_FEET - this.h, e) + (k >= 1 ? Math.sin(this.t * 3 + this.idx) * 3 : 0); this.onGround = false;
+        return;
+      }
       switch (this.state) {
         case 'drop':
-          if (this.onGround) { this.setState('walk'); World.shake(3, .12); sfx('land'); Particles.burst(this.cx, this.feet, 10, { color: '#8a93a3', g: 500, max: 200 }); }
+          if (this.onGround) { this.setState('walk'); World.shake(3, .12); sfx('land'); Particles.burst(this.cx, this.feet, 10, { color: '#8a93a3', g: 500, max: 200 }); if (this.frenzyOnLand) { this.frenzyOnLand = false; this.empower(); } }
+          break;
+        case 'frenzy':
+          this.frenzy(dt);
           break;
         case 'walk': {
           if (!B.active) { this.vx *= .8; break; }
@@ -408,9 +595,9 @@
           const want = this.linked ? 150 * this.sp : 45;
           if (this.linked) { if (dist > 70) this.vx = Math.sign(dx) * want; else this.vx *= .7; }
           else { this.vx = dist > 160 ? Math.sign(dx) * want : Math.sin(this.t * .8 + this.idx * 2) * 30; }
-          if (p) this.face = dx > 0 ? 1 : -1;
+          if (t) this.face = dx > 0 ? 1 : -1;
           const reach = this.linked ? 130 : 70;
-          if (this.cd <= 0 && dist < reach && Math.abs(p.cy - this.cy) < 90) { this.setState('wind'); this.vx = 0; sfx('warn'); }
+          if (this.cd <= 0 && dist < reach && t && Math.abs(t.cy - this.cy) < 90) { this.setState('wind'); this.vx = 0; sfx('warn'); }
           break;
         }
         case 'wind':
@@ -488,36 +675,149 @@
         g.addColorStop(0, this.linkColor + '55'); g.addColorStop(1, this.linkColor + '00');
         c.fillStyle = g; c.fillRect(this.cx - 56, this.cy - 56, 112, 112);
       }
+      if (this.state === 'frenzy') this.drawFrenzy(c);
+      this.drawBody(c, downed, off);
+      if (downed) label(c, this.state === 'repair' ? '수리 중' : '빈사', this.cx, this.y - 10, '#ffd27a', 12);
+      // 충격파 예고: 선을 타고 펄스가 내려오는 동안 발밑에 위험 범위를 미리 표시
+      const P = B.pulse;
+      if (P && P.unit === this && !this.flying) drawWaveZone(c, this.cx, this.groundY, this.linkColor || '#ff4d5e', clamp(P.t / .45, 0, 1) * .5);
+      if (this.wave) {
+        const w = this.wave, col = w.color || '#ff4d5e';
+        if (w.t < 0) drawWaveZone(c, w.x, this.groundY, col, 1);
+        else drawWaveFront(c, w.x, this.groundY, col, w.t);
+      }
+    }
+    drawBody(c, downed, off) {
       c.save(); c.translate(this.cx, this.feet);
       if (downed || off) { c.rotate(this.face * (off ? .5 : .22)); c.translate(0, 6); }
+      const F = this.state === 'frenzy' ? this.fz : null;
       drawUnit(c, this.face, {
-        t: this.t, walk: Math.abs(this.vx) > 10 && !downed, charge: this.state === 'wind',
-        atk: this.state === 'slash' ? clamp(this.st * 5, 0, 1) : 0, flash: this.flashT > 0,
+        t: this.t, walk: Math.abs(this.vx) > 10 && !downed, charge: this.state === 'wind' || !!F && (F.step === 'charge' || F.step === 'wind'),
+        atk: this.state === 'slash' ? clamp(this.st * 5, 0, 1) : F && F.step === 'slash' ? clamp(F.t * 6, 0, 1) : 0, flash: this.flashT > 0,
         downed, off, linkColor: this.linked ? this.linkColor : null,
       });
       c.restore();
-      if (this.state === 'wind') { c.fillStyle = this.linked ? this.linkColor : '#ff3d4f'; c.font = font(22, true); c.fillText('!', this.cx - 4, this.y - 14); }
-      if (downed) {
-        c.fillStyle = 'rgba(255,210,122,.9)'; c.font = font(12, true); c.textAlign = 'center';
-        c.fillText(this.state === 'repair' ? '수리 중' : '빈사', this.cx, this.y - 10); c.textAlign = 'left';
+      if (this.state === 'wind') label(c, '!', this.cx, this.y - 14, this.linked ? this.linkColor : '#ff3d4f', 22);
+    }
+    drawFrenzy(c) {
+      const F = this.fz, x = this.cx, y = this.feet, T = G.t;
+      if (!F || F.step === 'rest') { label(c, '과열…', x, this.y - 16, '#c9ced6', 13); return; }
+      c.save();
+      for (const [h, col, w] of [[104, '#ff4d2e', 40], [82, '#ff9a3c', 30], [56, '#ffd65a', 20]]) {
+        c.beginPath(); c.moveTo(x - w, y);
+        for (let i = 0; i <= 6; i++) c.lineTo(x - w + i * w / 3, y - (i % 2 ? h * (.82 + .18 * Math.sin(T * 17 + i * 2 + h)) : h * .45));
+        c.lineTo(x + w, y); c.closePath(); c.globalAlpha = .55; c.fillStyle = col; c.fill(); c.globalAlpha = 1; c.strokeStyle = NAVY; c.lineWidth = 1.5; c.stroke();
       }
-      if (this.wave) {
-        const w = this.wave, k = clamp(w.t / .35, 0, 1);
-        if (w.t < 0) { // 예고: 발밑 링
-          c.strokeStyle = this.linkColor || '#ff4d5e'; c.globalAlpha = .4 + .4 * Math.sin(G.t * 30); c.lineWidth = 2;
-          ell(c, w.x, this.groundY, 110, 10); c.stroke(); c.globalAlpha = 1;
-        } else {
-          c.strokeStyle = this.linkColor || '#ff4d5e'; c.globalAlpha = 1 - k * .7; c.lineWidth = 5; c.shadowColor = c.strokeStyle; c.shadowBlur = 14;
-          ell(c, w.x, this.groundY - 4, 110 * k, 12 * k + 2); c.stroke(); c.shadowBlur = 0; c.globalAlpha = 1;
+      c.restore();
+      label(c, F.step === 'charge' ? '강화!' : '!'.repeat(3 - F.n), x, this.y - 44, '#ffb347', 20);
+    }
+  }
+
+  // 충격파 예고: 두꺼운 위험 띠(점프로 넘는 높이) + 양끝 표식
+  function drawWaveZone(c, x, gy, col, a) {
+    if (a <= 0) return;
+    const blink = .5 + .5 * Math.sin(G.t * 30);
+    c.save(); c.globalAlpha = a;
+    c.fillStyle = rgba(col, .22 + .2 * blink); c.fillRect(x - 110, gy - 26, 220, 26);
+    c.setLineDash([12, 7]); stroke(c, NAVY, 5, c2 => { c2.moveTo(x - 110, gy - 26); c2.lineTo(x + 110, gy - 26); }); stroke(c, '#ffffff', 2.5, c2 => { c2.moveTo(x - 110, gy - 26); c2.lineTo(x + 110, gy - 26); }); c.setLineDash([]);
+    stroke(c, NAVY, 11, c2 => c2.ellipse(x, gy - 3, 110, 13, 0, 0, Math.PI * 2)); stroke(c, blink > .5 ? '#ffffff' : col, 6, c2 => c2.ellipse(x, gy - 3, 110, 13, 0, 0, Math.PI * 2));
+    for (const s of [-1, 1]) { stroke(c, NAVY, 9, c2 => { c2.moveTo(x + s * 110, gy); c2.lineTo(x + s * 110, gy - 34); }); stroke(c, col, 4.5, c2 => { c2.moveTo(x + s * 110, gy); c2.lineTo(x + s * 110, gy - 34); }); }
+    if (a >= 1) label(c, '▲ 점프!', x, gy - 38, '#ffffff', 17);
+    c.restore();
+  }
+  // 충격파 본체: 양쪽으로 달려 나가는 솟구친 파면 (판정 높이 26 과 같거나 조금 높게)
+  function drawWaveFront(c, x, gy, col, t) {
+    const k = clamp(t / .35, 0, 1), r = 110 * k, fade = 1 - clamp((t - .35) / .1, 0, 1);
+    c.save(); c.globalAlpha = fade;
+    c.fillStyle = rgba(col, .35 * (1 - k * .5)); c.fillRect(x - r, gy - 16, r * 2, 16);
+    stroke(c, NAVY, 10, c2 => c2.ellipse(x, gy - 4, r + 1, 12 * k + 3, 0, 0, Math.PI * 2)); stroke(c, col, 6, c2 => c2.ellipse(x, gy - 4, r + 1, 12 * k + 3, 0, 0, Math.PI * 2));
+    for (const s of [-1, 1]) {
+      const fx = x + s * r, h = 44 - 12 * k;
+      const crest = () => { c.beginPath(); c.moveTo(fx - s * 34, gy); c.quadraticCurveTo(fx - s * 6, gy - h * .45, fx + s * 3, gy - h); c.quadraticCurveTo(fx + s * 15, gy - h * .4, fx + s * 12, gy); c.closePath(); };
+      crest(); c.fillStyle = col; c.fill(); c.strokeStyle = NAVY; c.lineWidth = 4; c.stroke();
+      stroke(c, '#ffffff', 4, c2 => { c2.moveTo(fx - s * 12, gy - h * .35); c2.quadraticCurveTo(fx - s * 1, gy - h * .55, fx + s * 3, gy - h + 5); });
+    }
+    c.restore();
+  }
+
+  // ----- 비행 판도라 (2페이즈 증원): 날아다니며 눈에서 탄을 쏜다. 연결되면 바닥 가까이 내려온다 -----
+  function drawDrone(c, st = {}) {
+    if (st.flash) return drawFiltered(c, 'brightness(2.4)', -60, -70, 120, 100, g => drawDrone(g, { ...st, flash: false }));
+    const t = st.t || 0, dead = !!st.dead, core = dead ? '#2a2c32' : (st.linkColor || '#ff3d4f');
+    const gold = dead ? '#6a5a30' : '#e0b84a', steel = dead ? '#6a707c' : '#d4dae6', gun = dead ? '#2a2d34' : '#434955';
+    c.save(); c.scale(st.face || 1, 1);
+    for (const s of [-1, 1]) {
+      shaded(c, c2 => rr(c2, s * 22 - 8, -30, 16, 18, 5), gun, [s * 22 - 8, -30, s * 22 + 8, -12], { ol: NAVY, lw: 1.8 });
+      c.fillStyle = gold; c.fillRect(s * 22 - 8, -24, 16, 3);
+      if (!dead) { const f = 8 + Math.sin(t * 30 + s) * 3; c.fillStyle = '#ff8a4d'; c.beginPath(); c.moveTo(s * 22 - 6, -12); c.lineTo(s * 22, -12 + f + 5); c.lineTo(s * 22 + 6, -12); c.fill(); c.fillStyle = '#fff2b8'; c.beginPath(); c.moveTo(s * 22 - 3, -12); c.lineTo(s * 22, -12 + f * .6); c.lineTo(s * 22 + 3, -12); c.fill(); }
+      shaded(c, c2 => { c2.moveTo(s * 12, -34); c2.lineTo(s * 38, -44 + Math.sin(t * 8) * 3); c2.lineTo(s * 30, -30); c2.closePath(); }, steel, [s * 38 - 20, -46, s * 12 + 20, -30], { ol: NAVY, lw: 1.8 });
+    }
+    shaded(c, c2 => { c2.moveTo(-13, -20); c2.lineTo(13, -20); c2.lineTo(6, -6); c2.lineTo(-6, -6); c2.closePath(); }, gun, [-13, -20, 13, -6], { ol: NAVY, lw: 1.8 });
+    shaded(c, c2 => { c2.ellipse(0, -28, 17, 15, 0, 0, Math.PI * 2); }, steel, [-17, -43, 17, -13], { ol: NAVY, lw: 2 });
+    shaded(c, c2 => rr(c2, -3, -33, 19, 10, 5), '#16181c', [-3, -33, 16, -23], { shade: false, ol: NAVY });
+    c.fillStyle = dead ? '#3a2224' : core; rrect(c, 0, -30.5, 14, 5, 2.5); c.fill(); if (!dead) { c.fillStyle = '#ffffff'; c.fillRect(3, -29.5, 5, 1.2); }
+    shaded(c, c2 => { c2.moveTo(-6, -41); c2.lineTo(1, -54); c2.lineTo(8, -41); c2.closePath(); }, gold, [-6, -54, 8, -41], { ol: NAVY });
+    c.restore();
+  }
+
+  class IfesDrone extends IfesUnit {
+    constructor(boss, x, idx) {
+      super(boss, x, boss.groundY, idx);
+      this.flying = true; this.w = 40; this.h = 40; this.x = x - 20; this.y = -90; this.hp = this.maxHp = 6; this.cd = 2.2 + (idx - 3) * 2.2; this.aimAng = 0;
+    }
+    hoverFeet() { return this.linked ? this.groundY - 6 : DRONE_FEET + Math.sin(this.t * 2 + this.idx) * 10; }
+    glide(dt, tx, feet, max) {
+      const k = 1 - Math.pow(.05, dt);
+      this.vx = lerp(this.vx, clamp((tx - this.cx) * 2.4, -max, max), k); this.vy = lerp(this.vy, clamp((feet - this.feet) * 3, -340, 340), 1 - Math.pow(.01, dt));
+      this.x += this.vx * dt; this.y += this.vy * dt; this.onGround = false;
+    }
+    update(dt) {
+      if (this.state === 'downed' || this.state === 'repair' || this.state === 'off' || this.state === 'held') return super.update(dt);
+      Entity.prototype.update.call(this, dt);
+      const p = World.player, B = this.boss, t = tgt(), ax0 = (World.lv.arena ? World.lv.arena.x0 : 60) + 10, ax1 = B.towerX - TOWER_W / 2 - 50;
+      this.st += dt; this.stun = Math.max(0, this.stun - dt);
+      const side = this.idx % 2 ? -1 : 1, want = clamp((t ? t.cx : 600) + side * (this.linked ? 90 : 210), ax0 + 30, ax1 - 30);
+      if (t) this.face = t.cx > this.cx ? 1 : -1;
+      if (this.state === 'drop') {
+        this.glide(dt, want, this.hoverFeet(), 220);
+        if (this.st > 1.2) { this.setState('walk'); if (this.frenzyOnLand) { this.frenzyOnLand = false; this.empower(); } }
+      } else if (this.state === 'frenzy') {
+        this.frenzy(dt); this.y = lerp(this.y, this.groundY - this.h - 6, 1 - Math.pow(.001, dt)); this.x += this.vx * dt; this.vy = 0;
+      } else if (this.state === 'wind') {
+        this.vx *= .85; this.vy *= .85; this.x += this.vx * dt; this.y += this.vy * dt;
+        if (this.st < .5 && t) this.aimAng = Math.atan2(t.cy - (this.y + 15), t.cx - this.cx);
+        if (this.st >= DRONE_WIND) {
+          World.add(new Bullet(this.cx + Math.cos(this.aimAng) * 18, this.y + 15 + Math.sin(this.aimAng) * 18, Math.cos(this.aimAng) * 430, Math.sin(this.aimAng) * 430, { r: 9, dmg: 1, color: this.linked ? this.linkColor : '#ff3d4f' }));
+          sfx('shot'); this.setState('walk'); this.cd = this.linked ? 3.2 : 4.5;
         }
+      } else {
+        if (this.stun > 0) { this.vx *= .9; this.vy *= .9; this.x += this.vx * dt; this.y += this.vy * dt; }
+        else this.glide(dt, want, this.hoverFeet(), this.linked ? 190 : 150);
+        if (B.active) this.cd -= dt;
+        if (this.state !== 'walk') this.setState('walk');
+        else if (this.cd <= 0 && B.active && this.stun <= 0) { this.setState('wind'); sfx('aim'); }
+      }
+      if (this.state !== 'drop') this.x = clamp(this.x, ax0, ax1 - this.w);
+    }
+    drawBody(c, downed, off) {
+      c.save(); c.translate(this.cx, this.feet);
+      if (downed || off) c.rotate(this.face * .35);
+      drawDrone(c, { t: this.t, face: this.face, dead: downed || off, flash: this.flashT > 0, linkColor: this.linked ? this.linkColor : null });
+      c.restore();
+      if (this.state === 'wind') {
+        const ex = this.cx, ey = this.y + 15, locked = this.st >= .5;
+        c.save(); c.setLineDash(locked ? [] : [8, 7]);
+        stroke(c, NAVY, 4.5, c2 => { c2.moveTo(ex, ey); c2.lineTo(ex + Math.cos(this.aimAng) * 260, ey + Math.sin(this.aimAng) * 260); });
+        stroke(c, locked ? '#ffffff' : '#ff4d5e', 2, c2 => { c2.moveTo(ex, ey); c2.lineTo(ex + Math.cos(this.aimAng) * 260, ey + Math.sin(this.aimAng) * 260); });
+        c.restore(); label(c, '!', this.cx, this.y - 20, '#ff4d5e', 22);
       }
     }
   }
 
   // ----- 미사일 -----
   class IfesMissile extends Entity {
-    constructor(x, y, tx, groundY, delay, boss) {
-      super(x - 6, y - 6, 12, 12); this.tx = tx; this.groundY = groundY; this.phase = 'wait'; this.delay = delay;
+    constructor(x, y, tx, groundY, delay, boss, fixed = false) {
+      super(x - 6, y - 6, 12, 12); this.fixed = fixed; this.tx = tx; this.groundY = groundY; this.phase = 'wait'; this.delay = delay;
       this.vx = rand(-140, -40); this.vy = -620; this.boss = boss; this.z = 6; this.trail = [];
     }
     update(dt) {
@@ -529,7 +829,7 @@
         this.vy += 900 * dt; this.x += this.vx * dt; this.y += this.vy * dt;
         if (this.vy > -40) {
           // 목표 재조정 (유도성): 현재 플레이어 위치 쪽으로 살짝 당김
-          const p = World.player; if (p) this.tx = lerp(this.tx, p.cx, .35);
+          const p = World.aim(); if (p && !this.fixed) this.tx = lerp(this.tx, p.cx, .35);
           this.phase = 'mark'; this.pt = 0; this.sx = this.cx; this.sy = this.cy; sfx('warn');
         }
       } else if (this.phase === 'mark') {
@@ -582,7 +882,7 @@
       this.gestureT = 0; this.gesture = 0; this.pulse = null; this.gestureCD = 2;
       this.towerCD = 3.2; this.towerAtk = null; this.towerAlt = 0;
       this.chip = 0; this.lowSaid = false;
-      this.rule = null; this.reflAcc = 0; this.reflCD = 0; this.healBank = 2; this.chillCD = 0; this.fxCD = 0; this.jarOpen = false; this.towerHist = [];
+      this.rule = null; this.reflAcc = 0; this.reflCD = 0; this.healBank = HEAL_BANK; this.chillCD = 0; this.chillT = 0; this.eyeCD = 0; this.ev = null; this.evCD = EV_FIRST; this.evCount = 0; this.collapse = null; this.volleyQ = null; this.fxCD = 0; this.jarOpen = false; this.towerHist = [];
       // 타워는 단단한 구조물
       this.towerSolid = { x: x - TOWER_W / 2, y: this.topY, w: TOWER_W, h: TOWER_H + 400, custom: true };
       World.solids.push(this.towerSolid);
@@ -606,7 +906,7 @@
         this.fx('ring', unit.cx, unit.cy, { color: col, r: 52, life: .35 }); sfx('close');
         if (this.fxCD <= 0) { this.fxCD = .3; this.fx('text', unit.cx, unit.y - 8, { text: '방벽!', color: col, size: 17 }); }
         if (direct && p && this.chillCD <= 0) {
-          this.chillCD = 1.4; p.stickyT = Math.max(p.stickyT || 0, .9);
+          this.chillCD = CHILL_CD; p.stickyT = Math.max(p.stickyT || 0, CHILL_SEC); this.chillT = CHILL_SEC;
           this.fx('text', p.cx, p.y - 12, { text: '동결', color: col, size: 17 });
           for (let i = 0; i < 10; i++) Particles.add({ x: p.cx + rand(-14, 14), y: p.cy + rand(-24, 24), vx: rand(-60, 60), vy: rand(-80, 20), life: .5, size: 3, color: col, glow: true });
         }
@@ -622,8 +922,8 @@
         } else if (this.fxCD <= 0) { this.fxCD = .3; this.fx('text', unit.cx, unit.y - 8, { text: '감소', color: '#c9ced6', size: 13 }); }
         return red;
       }
-      if (rule === 1 && direct) { // 수리: 줄어든 피해의 2배를 이페스가 회복 (초당 최대 2, 2페이즈 이후에는 50%까지만)
-        const cap = this.phase2 ? this.maxHp * .5 : this.maxHp, give = Math.min(this.healBank, red * 2, Math.max(0, cap - this.hp));
+      if (rule === 1 && direct) { // 수리: 줄어든 피해의 5배를 이페스가 회복 (적립 5 · 초당 4 충전, 2페이즈 이후에는 50%까지만)
+        const cap = this.phase2 ? this.maxHp * .5 : this.maxHp, give = Math.min(this.healBank, red * HEAL_MUL, Math.max(0, cap - this.hp));
         if (give > .01 && this.hp > 0 && !this.down) {
           this.hp += give; this.healBank -= give; sfx('pickup');
           const tp = this.tip;
@@ -642,8 +942,117 @@
       UI.bubble(this, '흥미로워… 정말 흥미로운 변수야!', 2.5);
       const a = World.lv.arena || { x0: 60 };
       this.units.push(World.add(new IfesUnit(this, a.x0 + 620, this.groundY, 2)));
+      this.units.push(World.add(new IfesDrone(this, a.x0 + 360, 3)));
+      this.units.push(World.add(new IfesDrone(this, a.x0 + 860, 4)));
+      // 이페스에게 가는 발판이 예고 뒤 무너진다
+      if (World.oneway.length) { this.collapse = { t: 0, plats: World.oneway.slice() }; sfx('quake'); }
+      this.evCD = EV_FIRST;
+    }
+    // 타워 꼭대기에 올라와 있으면 증기로 밀어낸다 (피해 없음)
+    shoveOff() {
+      const p = World.player;
+      if (!p || p.feet > this.topY + 4 || p.x + p.w < this.towerX - TOWER_W / 2 - 4 || p.x > this.towerX + TOWER_W / 2 + 4) return;
+      p.x = Math.min(p.x, this.towerX - TOWER_W / 2 - p.w - 4); p.vx = -620; p.vy = -260; p.knock = .35;
+      for (let i = 0; i < 18; i++) Particles.add({ x: this.towerX - TOWER_W / 2 + rand(-8, 20), y: this.topY - rand(0, 40), vx: -rand(80, 300), vy: rand(-100, 40), life: .5, size: rand(4, 8), color: 'rgba(220,235,245,.7)' });
+    }
+    updateCollapse(dt) {
+      const C = this.collapse; C.t += dt;
+      if (Math.random() < dt * 30) { const o = C.plats[(Math.random() * C.plats.length) | 0]; Particles.add({ x: o.x + rand(0, o.w), y: o.y + 8, vx: rand(-20, 20), vy: rand(20, 90), g: 600, life: .6, size: 3, color: '#ffb36a' }); }
+      if (C.t < COLLAPSE_SEC) return;
+      World.oneway = World.oneway.filter(o => !C.plats.includes(o));
+      for (const o of C.plats) for (let i = 0; i < 22; i++) Particles.add({ x: o.x + rand(0, o.w), y: o.y + rand(0, 10), vx: rand(-90, 90), vy: rand(-120, 60), g: 900, life: rand(.6, 1.1), size: rand(4, 9), color: i % 3 ? '#5a5f6a' : '#c9a227' });
+      this.shoveOff(); this.collapse = null; sfx('boom'); World.shake(9, .35);
+    }
+    // 모루 범위에 든 판도라를 강화 (동시에 최대 2기)
+    empower(u) {
+      if (this.units.filter(v => !v.dead && v.state === 'frenzy').length >= FRENZY_MAX) return false;
+      return u.empower();
+    }
+    // 모루에 맞은 프로메: 기절 + 그 틈에 미사일 1발 (한 번의 연속 낙하에 한 번만)
+    anvilStun(volley) {
+      const p = World.player; if (!p || volley.stunned || p.downed) return;
+      volley.stunned = true; p.stun(ANVIL_STUN);
+      const t = tgt();
+      World.add(new IfesMissile(this.towerX - 10, this.topY + 10, t.cx, this.groundY, 0, this));
+      this.fx('text', this.towerX - 20, this.topY - 90, { text: '미사일 발사!', color: '#ff8a8a', size: 20, life: 1.1 });
+    }
+    // 본체 직접 타격에 대한 반격: 살아 있는 판도라 전부가 눈 레이저를 한 번
+    eyeVolley() {
+      const us = this.units.filter(u => !u.dead && !(u.koT > 0) && ['walk', 'wind', 'slash', 'frenzy'].includes(u.state));
+      if (!us.length) return;
+      this.eyeCD = EYE_CD; sfx('aim');
+      for (const u of us) World.add(new IfesEyeLaser(u));
+      this.fx('text', this.cx - 20, this.y - 20, { text: '판도라, 지켜!', color: '#ff8a8a', size: 17 });
+    }
+
+    // ----- 용광로 사건: 집게가 판도라를 들어 올림(예고) → 쇳물 상승 → 밸브를 열면 굳은 발판 + 이페스 노출 / 못 열면 범람 -----
+    startEvent() {
+      this.unlink(); this.towerAtk = null; this.evCount++;
+      for (const e of World.ents) if (e instanceof IfesMissile || e instanceof IfesAnvilStrike || e instanceof IfesNetZone || e instanceof IfesEyeLaser) e.dead = true;
+      const us = this.units.filter(u => !u.dead).sort((a, b) => a.cx - b.cx), gap = Math.min(190, 760 / Math.max(1, us.length - 1));
+      us.forEach((u, i) => u.grab(540 + i * gap));
+      this.ev = { phase: 'warn', t: 0, dealt: 0, lava: World.add(new IfesLava(this)), valve: World.add(new IfesValve(this)), crates: [] };
+      for (const [x, y, w] of CRATES) { const o = { x: x - w / 2, y, w, h: 14 }; World.oneway.push(o); this.ev.crates.push(o); }
+      UI.bubble(this, '용광로 개방! 내 아이들은 잠깐 올려 둘게.', 2.4); sfx('alarm'); World.shake(5, .3);
+    }
+    setEv(phase) { this.ev.phase = phase; this.ev.t = 0; }
+    dropCrates() {
+      const E = this.ev; if (!E.crates.length) return;
+      World.oneway = World.oneway.filter(o => !E.crates.includes(o));
+      for (const o of E.crates) Particles.burst(o.x + o.w / 2, o.y, 16, { color: '#5a5f6a', max: 240, g: 700, size: 6 });
+      E.crates = [];
+    }
+    valveOpened() {
+      const E = this.ev; if (!E || E.phase !== 'rise') return;
+      const L = E.lava, p = World.player;
+      L.level = Math.max(EV_MINFLOOR, L.level); L.hard = true; L.z = 2;
+      E.solid = { x: L.x, y: L.top, w: L.w, h: L.level, custom: true }; World.solids.push(E.solid);
+      if (p && p.feet > L.top && p.x < L.x + L.w) { p.y = L.top - p.h; p.vy = 0; }
+      for (let i = 0; i < 60; i++) Particles.add({ x: rand(L.x, L.x + L.w), y: L.top, vx: rand(-30, 30), vy: -rand(60, 200), life: rand(.5, 1.2), size: rand(4, 9), color: 'rgba(220,235,245,.55)' });
+      this.setEv('open'); UI.flash('#9fe6ff', .35); World.shake(8, .35); sfx('boom');
+      UI.bubble(this, '냉, 냉각수?! 타워까지 얼어붙잖아!', 2.4);
+    }
+    endEvent(frenzy) {
+      const E = this.ev; if (!E) return;
+      this.dropCrates();
+      if (E.solid) World.solids.splice(World.solids.indexOf(E.solid), 1);
+      E.lava.dead = true; E.valve.dead = true; this.ev = null;
+      let n = 0;
+      for (const u of this.units) { const f = frenzy && n < FRENZY_MAX && !u.flying && !u.wasDown && u.state === 'held'; if (f) n++; u.release(f); }
+      this.evCD = EV_EVERY; this.linkT = 1.6; this.towerCD = 2.5; this.gestureCD = 2;
+    }
+    updateEvent(dt) {
+      const E = this.ev, p = World.player, L = E.lava; E.t += dt;
+      if (E.phase === 'warn') {
+        if (E.t >= EV_WARN) { this.setEv('rise'); E.valve.hittable = true; sfx('quake'); }
+      } else if (E.phase === 'rise') {
+        L.level = EV_LAVA * clamp(E.t / 2.4, 0, 1);
+        if (p && L.level > 12 && p.feet > L.top + 8 && p.x < L.x + L.w) { if (p.damage(1, { cx: p.cx, x: p.cx })) { p.vy = -780; p.jumpsUsed = 1; } }
+        if (Math.random() < dt * 24) Particles.add({ x: rand(L.x, L.x + L.w), y: L.top, vy: -rand(60, 160), g: 400, life: .6, size: 4, color: '#ffb36a', glow: true });
+        if (E.t >= EV_RISE) { this.setEv('surge'); E.valve.hittable = false; sfx('alarm'); UI.bubble(this, '시간 초과! 전부 녹아 버려!', 2); }
+      } else if (E.phase === 'surge') {
+        World.shake(3, .1);
+        if (E.t >= EV_SURGE) { this.setEv('flood'); this.dropCrates(); sfx('boom'); World.shake(10, .5); UI.flash('#ff7a28', .35); }
+      } else if (E.phase === 'flood') {
+        L.level = lerp(EV_LAVA, EV_FLOOD, clamp(E.t / .3, 0, 1));
+        if (p && !E.burned && p.feet > L.top + 8 && p.x < L.x + L.w) { if (p.damage(EV_FLOOD_DMG, { cx: p.cx, x: p.cx })) { E.burned = true; p.vy = -820; p.jumpsUsed = 1; } }
+        if (E.t >= .9) this.setEv('drain');
+      } else if (E.phase === 'drain') {
+        L.level = EV_FLOOD * (1 - clamp(E.t / .9, 0, 1));
+        if (E.t >= .9) this.endEvent(true);
+      } else if (E.phase === 'open') {
+        if (Math.random() < dt * 14) Particles.add({ x: this.cx + rand(-30, 30), y: this.y + rand(0, 70), vy: -rand(10, 50), life: .7, size: 3, color: '#cfefff', glow: true });
+        if (E.t >= EV_OPEN || E.dealt >= EV_CAP) { this.setEv('crack'); sfx('quake'); }
+      } else if (E.phase === 'crack') {
+        L.crack = E.t;
+        if (E.t >= EV_CRACK) {
+          for (let i = 0; i < 50; i++) Particles.add({ x: rand(L.x, L.x + L.w), y: rand(L.top, this.groundY), vx: rand(-80, 80), vy: rand(-140, 20), g: 900, life: rand(.5, 1), size: rand(4, 9), color: '#5f5b6e' });
+          this.shoveOff(); sfx('boom'); World.shake(7, .3); this.endEvent(false);
+        }
+      }
     }
     afterDamage() {
+      if (this.dead || this.down) return;
       if (!this.phase2 && this.hp <= this.maxHp / 2 && this.hp > 0) this.enterPhase2();
       if (!this.lowSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowSaid = true; UI.bubble(this, '하하… 내 계산이 틀렸다고? 이거 정말 재밌는데!', 3); }
       if (this.hp <= 0) this.die();
@@ -656,10 +1065,13 @@
       for (let i = 0; i < 6; i++) { const k = Math.random(); Particles.add({ x: lerp(unit.cx, tp.x, k), y: lerp(unit.cy, tp.y, k), vx: rand(-60, 60), vy: rand(-60, 60), life: .3, size: 3, color: unit.linkColor || '#fff', glow: true }); }
       this.afterDamage();
     }
-    // 이페스 본체 직접 타격은 25%만 들어간다
+    // 이페스 본체 직접 타격은 25%만 들어간다 (냉각 노출 중에는 100%, 한 번에 최대 EV_CAP)
     hurt(dmg, src, o = {}) {
       if (this.invul || this.dead) return;
-      this.chip += dmg * .25;
+      const E = this.ev, exposed = !!E && (E.phase === 'open' || E.phase === 'crack') && E.dealt < EV_CAP;
+      if (exposed) { dmg = Math.min(dmg, EV_CAP - E.dealt); E.dealt += dmg; }
+      else if (!E && this.eyeCD <= 0 && o.kb !== undefined) this.eyeVolley();
+      this.chip += dmg * (exposed ? 1 : .25);
       const d = Math.floor(this.chip); this.chip -= d;
       this.hp -= d; this.flashT = .12; sfx('hit');
       Particles.burst(this.cx, this.cy, 6, { color: '#fff', max: 200 });
@@ -668,7 +1080,7 @@
     onUnitDowned(u) { if (this.link === u) this.unlink(); }
     unlink() { if (this.link) this.link.linked = false; this.link = null; this.pulse = null; this.rule = null; }
     nextLink() {
-      const cand = this.units.filter(u => !u.dead && (u.state === 'walk' || u.state === 'wind' || u.state === 'slash'));
+      const cand = this.units.filter(u => !u.dead && (u.state === 'walk' || u.state === 'wind' || u.state === 'slash' || u.state === 'frenzy'));
       this.unlink();
       if (!cand.length) { this.linkT = .6; return; }
       // 규칙적인 순환: 인덱스 순서대로
@@ -684,8 +1096,10 @@
     die() {
       this.hp = 0; this.down = true; this.active = false;
       this.unlink(); this.towerAtk = null;
+      for (const u of this.units) u.onGround = false;
+      if (this.ev) this.endEvent(false);
       for (const u of this.units) u.shutdown();
-      for (const e of World.ents) if (e instanceof IfesMissile || e instanceof IfesAnvilStrike || e instanceof IfesNetZone || e instanceof IfesReflectBolt || e instanceof IfesFx) e.dead = true;
+      for (const e of World.ents) if (e instanceof IfesMissile || e instanceof IfesAnvilStrike || e instanceof IfesNetZone || e instanceof IfesReflectBolt || e instanceof IfesFx || e instanceof IfesEyeLaser || e instanceof Bullet) e.dead = true;
       this.flashT = .4; UI.flash('#ffffff', .6);
       World.shake(10, .4); World.hitstop = .3; sfx('boom');
       Particles.burst(this.cx, this.cy, 30, { color: '#ff8a6a', glow: true, max: 360 });
@@ -697,8 +1111,18 @@
       if (this.active && !this.started) this.start();
       if (!this.active) { this.gesture = lerp(this.gesture, this.down ? 0 : 0, .1); return; }
       this.reflCD = Math.max(0, this.reflCD - dt); this.chillCD = Math.max(0, this.chillCD - dt); this.fxCD = Math.max(0, this.fxCD - dt);
-      this.healBank = Math.min(2, this.healBank + 2 * dt);
+      this.healBank = Math.min(HEAL_BANK, this.healBank + HEAL_REGEN * dt);
+      this.eyeCD = Math.max(0, this.eyeCD - dt);
+      if (this.chillT > 0 && p) { this.chillT -= dt; if (Math.random() < dt * 18) Particles.add({ x: p.cx + rand(-16, 16), y: p.y + rand(8, 60), vy: -rand(10, 40), life: .4, size: 3, color: '#6ad8ff', glow: true }); }
+      if (this.collapse) this.updateCollapse(dt);
       if (this.jarOpen && Math.random() < dt * 5) Particles.add({ x: this.towerX + 88 + rand(-8, 8), y: this.groundY - 66, vx: rand(-20, 20), vy: -rand(50, 120), life: rand(.8, 1.6), size: rand(2, 4), color: Math.random() < .5 ? '#ffb36a' : '#ff6a4d', glow: true });
+      // --- 용광로 사건 (2페이즈): 첫 발동은 14초 뒤(또는 HP 35%), 이후 38초마다. 진행 중에는 평소 패턴을 멈춘다 ---
+      if (this.phase2 && !this.ev) {
+        this.evCD -= dt;
+        if (!this.evCount && this.hp <= this.maxHp * .35) this.evCD = Math.min(this.evCD, 0);
+        if (this.evCD <= 0 && !this.collapse && !this.towerAtk) this.startEvent();
+      }
+      if (this.ev) { this.gesture = lerp(this.gesture, 0, .1); this.updateEvent(dt); return; }
       // --- 에너지선 순환 ---
       this.linkT -= dt;
       if (this.link && (this.link.dead || this.link.state === 'downed' || this.link.state === 'repair')) this.unlink();
@@ -707,14 +1131,14 @@
       if (this.link) this.linkGrow = Math.min(1, (this.linkGrow || 0) + dt * 2.5);
       // --- 직접 공격 모션: 손짓 → 선을 따라 펄스 → 연결 개체 충격파 ---
       this.gestureCD -= dt;
-      if (this.link && this.gestureCD <= 0 && !this.pulse && this.link.onGround && this.link.state === 'walk') {
+      if (this.link && this.gestureCD <= 0 && !this.pulse && this.link.onGround && !this.link.flying && this.link.state === 'walk') {
         this.pulse = { t: 0, unit: this.link }; this.gestureCD = this.phase2 ? 1.9 : 2.5; sfx('beep');
       }
       if (this.pulse) {
         this.pulse.t += dt;
         if (this.pulse.t >= .45) {
           const u = this.pulse.unit;
-          if (u.linked && !u.dead) { u.wave = { x: u.cx, t: -.3, hit: false }; sfx('quake'); }
+          if (u.linked && !u.dead) { u.wave = { x: u.cx, t: -.3, hit: false, color: u.linkColor }; sfx('quake'); }
           this.pulse = null;
         }
       }
@@ -727,19 +1151,29 @@
           this.towerAlt++;
           const kind = this.pickTower();
           const ax0 = (World.lv.arena ? World.lv.arena.x0 : 60), tx1 = this.towerX - TOWER_W / 2 - 60;
+          const aim = tgt(), ax = aim ? aim.cx : 600;
           if (kind === 'laser') { this.towerAtk = { type: 'laser', t: 0, ang: Math.PI, hit: false }; sfx('aim'); }
-          else if (kind === 'anvil') { // 모루 낙하 (2페이즈에는 두 개)
-            const n = this.phase2 ? 2 : 1;
-            for (let i = 0; i < n; i++) World.add(new IfesAnvilStrike(clamp((p ? p.cx : 600) + (i ? (Math.random() < .5 ? -1 : 1) * 190 : 0), ax0 + 40, tx1), this.groundY, this, i * .6));
-            this.towerAtk = { type: 'anvil', t: 0, dur: 1.9 + (n - 1) * .6 };
+          else if (kind === 'anvil') { // 모루 낙하 (2페이즈에는 220 간격 5개, 프로메 위치부터 가까운 순서로)
+            if (this.phase2) {
+              const volley = { stunned: false }, xs = rowXs(ax, 5, 220, ax0 + 60, tx1).sort((a, b) => Math.abs(a - ax) - Math.abs(b - ax));
+              xs.forEach((x, i) => World.add(new IfesAnvilStrike(x, this.groundY, this, i * .28, volley)));
+              sfx('warn'); this.towerAtk = { type: 'anvil', t: 0, dur: 3.1 };
+            } else {
+              World.add(new IfesAnvilStrike(clamp(ax, ax0 + 40, tx1), this.groundY, this, 0));
+              this.towerAtk = { type: 'anvil', t: 0, dur: 1.9 };
+            }
           } else if (kind === 'net') { // 황금 그물
-            World.add(new IfesNetZone(clamp(p ? p.cx : 600, ax0 + 95, tx1), this.groundY, this));
+            World.add(new IfesNetZone(clamp(ax, ax0 + 95, tx1), this.groundY, this));
             this.towerAtk = { type: 'net', t: 0, dur: 1.9 };
+          } else if (this.phase2) { // 8발 = 4발 두 차례. 두 번째는 첫 번째의 빈칸(+90)에 떨어진다
+            const xs = rowXs(ax, 4, 180, ax0 + 30, this.towerX - TOWER_W / 2 - 130);
+            for (let w = 0; w < 2; w++) xs.forEach((x, i) => World.add(new IfesMissile(this.towerX - 10, this.topY + 10, x + w * 90, this.groundY, w * 1 + i * .12, this, true)));
+            this.towerAtk = { type: 'missile', t: 0, dur: 2.6 };
           } else {
-            const n = this.phase2 ? 4 : (Math.random() < .5 ? 2 : 3);
+            const n = Math.random() < .5 ? 2 : 3;
             for (let i = 0; i < n; i++) {
               const off = (i - (n - 1) / 2) * 110;
-              const tx = clamp((p ? p.cx : 600) + off, (World.lv.arena ? World.lv.arena.x0 : 60) + 30, this.towerX - TOWER_W / 2 - 40);
+              const tx = clamp(ax + off, ax0 + 30, this.towerX - TOWER_W / 2 - 40);
               World.add(new IfesMissile(this.towerX - 10, this.topY + 10, tx, this.groundY, i * .16, this));
             }
             this.towerAtk = { type: 'missile', t: 0 };
@@ -749,8 +1183,9 @@
         const A = this.towerAtk; A.t += dt;
         if (A.type === 'laser') {
           const e = this.eye;
-          if (A.t < 1.0 && p) {
-            const target = Math.atan2(p.cy - e.y, p.cx - e.x);
+          const q = tgt();
+          if (A.t < 1.0 && q) {
+            const target = Math.atan2(q.cy - e.y, q.cx - e.x);
             let d = target - A.ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
             A.ang += d * (1 - Math.pow(.004, dt));
           }
@@ -880,7 +1315,8 @@
     draw(c) {
       this.drawTower(c);
       drawJar(c, this.towerX + 88, this.groundY, this.jarOpen, G.t);
-      if (this.active && !this.down) this.drawRuleHud(c);
+      if (this.active && !this.down && !this.ev) this.drawRuleHud(c);
+      if (this.collapse) this.drawCollapse(c);
       // 수리 빔
       for (const u of this.units) if (u.state === 'repair') {
         const tp = this.tip, k = 1 - u.repairT / 1.2;
@@ -919,10 +1355,54 @@
         const rg = c.createRadialGradient(this.cx, this.cy, 4, this.cx, this.cy, 70); rg.addColorStop(0, rgba(rc, .2)); rg.addColorStop(.55, rgba(rc, .07)); rg.addColorStop(1, rgba(rc, 0));
         c.fillStyle = rg; c.fillRect(this.cx - 72, this.cy - 72, 144, 144); c.restore();
       }
+      const E = this.ev, open = !!E && (E.phase === 'open' || E.phase === 'crack');
       drawIfes(c, this.cx, this.y + this.h, this.face, {
-        t: this.t, flash: this.flashT > 0, gesture: this.gesture, down: this.down,
+        t: this.t, flash: this.flashT > 0, gesture: this.gesture, down: this.down || open,
         linkColor: this.link ? this.link.linkColor : null,
       });
+      if (E) this.drawEvent(c);
+    }
+    drawCollapse(c) {
+      const k = this.collapse.t / COLLAPSE_SEC, blink = Math.sin(G.t * (14 + 22 * k)) > 0;
+      for (const o of this.collapse.plats) {
+        c.save(); c.fillStyle = blink ? 'rgba(255,77,94,.75)' : 'rgba(255,214,90,.45)'; c.fillRect(o.x, o.y - 3, o.w, 14);
+        c.strokeStyle = NAVY; c.lineWidth = 3; c.strokeRect(o.x, o.y - 3, o.w, 14);
+        for (let x = 22; x < o.w; x += 34) stroke(c, NAVY, 2.5, c2 => { c2.moveTo(o.x + x, o.y - 3); c2.lineTo(o.x + x - 7, o.y + 4); c2.lineTo(o.x + x + 1, o.y + 11); });
+        label(c, '붕괴!', o.x + o.w / 2, o.y - 12, '#ff8a8a', 17);
+        c.restore();
+      }
+    }
+    drawEvent(c) {
+      const E = this.ev, x = World.cam.x + W / 2, y = World.cam.y + 132;
+      for (const o of E.crates) {
+        shaded(c, c2 => rr(c2, o.x, o.y + 4, o.w, 22, 4), '#6a707e', [o.x, o.y + 4, o.x + o.w, o.y + 26], { ol: NAVY, lw: 2.5 });
+        stroke(c, '#e0b84a', 3, c2 => { c2.moveTo(o.x + 6, o.y + 21); c2.lineTo(o.x + o.w - 6, o.y + 21); });
+        drawClaw(c, o.x + o.w / 2, o.y - 18, true);
+      }
+      for (const u of this.units) {
+        if (u.dead || u.state !== 'held') continue;
+        const k = clamp(u.st / .7, 0, 1), top = u.flying ? u.y : u.feet - 78;
+        drawClaw(c, u.cx, lerp(World.cam.y - 40, top + 4, k * k), k >= 1);
+      }
+      let s = '', sub = '', col = '#ffd27a', gauge = null;
+      if (E.phase === 'warn') { s = '⚠ 용광로 개방 ⚠'; sub = '쇳물이 차오른다 — 발판 위로!'; }
+      else if (E.phase === 'rise') { s = '냉각 밸브를 저격하라 (S)'; sub = '못 열면 쇳물이 범람한다'; gauge = 1 - E.t / EV_RISE; col = '#cfefff'; }
+      else if (E.phase === 'surge') { s = '쇳물 범람! 높이 뛰어라'; col = '#ff8a8a'; }
+      else if (E.phase === 'flood') { s = '범람!'; col = '#ff8a8a'; }
+      else if (E.phase === 'open') { s = '냉각 노출! 이페스를 직접 쳐라'; sub = '피해 100% · 누적 ' + Math.floor(E.dealt) + ' / ' + EV_CAP; gauge = 1 - E.t / EV_OPEN; col = '#cfefff'; }
+      else if (E.phase === 'crack') { s = '발판 균열!'; col = '#ffb36a'; }
+      if (s) label(c, s, x, y, col, 26);
+      if (sub) label(c, sub, x, y + 24, '#ffffff', 15);
+      if (gauge !== null) { c.fillStyle = NAVY; c.fillRect(x - 122, y + 34, 244, 10); c.fillStyle = col; c.fillRect(x - 120, y + 36, 240 * clamp(gauge, 0, 1), 6); }
+      if (E.phase === 'surge') {
+        const sy = this.groundY - EV_FLOOD, x0 = E.lava.x, w = E.lava.w;
+        c.fillStyle = `rgba(255,90,30,${.1 + .12 * Math.abs(Math.sin(G.t * 12))})`; c.fillRect(x0, sy, w, this.groundY - sy);
+        c.setLineDash([16, 10]); stroke(c, '#ff4d2e', 4, c2 => { c2.moveTo(x0, sy); c2.lineTo(x0 + w, sy); }); c.setLineDash([]);
+      }
+      if (E.phase === 'open' || E.phase === 'crack') {
+        for (let i = 0; i < 5; i++) { const a = G.t * 2 + i * 1.26, px = this.cx + Math.cos(a) * 34, py = this.cy + Math.sin(a) * 26; stroke(c, NAVY, 5, c2 => { c2.moveTo(px - 6, py); c2.lineTo(px + 6, py); c2.moveTo(px, py - 6); c2.lineTo(px, py + 6); }); stroke(c, '#cfefff', 2, c2 => { c2.moveTo(px - 6, py); c2.lineTo(px + 6, py); c2.moveTo(px, py - 6); c2.lineTo(px, py + 6); }); }
+        label(c, '▼ 약점 노출', this.cx - 4, this.y - 30 + Math.sin(G.t * 8) * 3, '#ffd34d', 17);
+      }
     }
     drawLink(c, u) {
       const tp = this.tip, k = this.linkGrow || 0;
@@ -1094,7 +1574,7 @@
   // ===== 보스 등록 =====
   BOSSES.ifes = {
     id: 'ifes', order: 3, name: '이페스', title: '데미우르고스 이페스', ref: '헤파이스토스', place: '제니스 · 판도라 시스템',
-    desc: '컨트롤 타워 위에서 강화 판도라를 에너지선으로 조종하는 판도라 시스템의 설계자. 연결된 개체만 유효타 — 아닌 개체를 치면 반사·회복·방벽이 걸린다.',
+    desc: '컨트롤 타워 위에서 강화 판도라를 에너지선으로 조종하는 판도라 시스템의 설계자. 연결된 개체만 유효타 — 아닌 개체를 치면 반사·회복·방벽이 걸린다. 후반에는 발판이 무너지고, 용광로가 열리면 냉각 밸브를 노린다.',
     stars: 4, theme: 'factory', music: 'boss', spawnX: 1380, color: '#ff6a4d',
     cls: () => Ifes,
     portrait: (c, x, y, s = 1) => { c.save(); c.translate(x, y); c.scale(s, s); drawIfes(c, 10, 0, -1, { t: G.t, gesture: .5 + .05 * Math.sin(G.t * 2) }); c.restore(); }, // 렌치가 카드 밖으로 잘리지 않게 오른쪽으로 10
@@ -1107,6 +1587,6 @@
       ['ifes', '하하… 졌어, 완전히 졌어. 그래도 이 데이터는 정말 아름다워.'],
     ],
     level: { oneway: [[1040, 460, 150], [1180, 330, 140]] },
-    _drawIfes: drawIfes, _drawUnit: drawUnit, // QA 렌더링용
+    _drawIfes: drawIfes, _drawUnit: drawUnit, _drawDrone: drawDrone, _rowXs: rowXs, // QA 렌더링용
   };
 })();

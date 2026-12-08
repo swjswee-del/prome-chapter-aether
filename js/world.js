@@ -24,7 +24,7 @@ const World = {
     this.oneway = (lv.oneway || []).map(a => ({ x: a[0], y: a[1], w: a[2], h: 14 }));
     this.ladders = (lv.ladders || []).map(a => ({ x: a[0], y: a[1], w: a[2], h: a[3], open: !!a[4] }));
     this.winds = (lv.winds || []).map(o => ({ ...o }));
-    this.ents = []; this.boss = null; this.slowT = 0; this.minX = null; this.maxX = null; this.camLock = null;
+    this.ents = []; this.boss = null; this.decoy = null; this.slowT = 0; this.minX = null; this.maxX = null; this.camLock = null;
     // 이전 장면에서 남은 연출 상태 초기화 (재도전 · 장면 이동 시 누수 방지)
     this.hitstop = 0; this.shakeT = 0; this.shakeM = 0; this.lHatT = 0; this.focusK = 0; this.onPlayerDown = null; this.noModWindow = false; this.trainOn = 0;
     this.alarm = opt.alarm ?? 0; this.dark = lv.dark ?? 0; this.lights = (lv.lights || []).slice(); this.dust = opt.dust ?? 0;
@@ -42,6 +42,8 @@ const World = {
     this.onPlayerDash = null;
   },
   add(e) { this.ents.push(e); return e; },
+  // 보스의 조준형 공격이 노리는 대상: 미끼(decoy)가 있으면 미끼, 없으면 프로메. 위치를 겨눌 때만 쓰고 피해 판정은 player 로 한다
+  aim() { return this.decoy && !this.decoy.dead ? this.decoy : this.player; },
   shake(m, d) { if (m >= this.shakeM || this.shakeT <= 0) { this.shakeM = m; this.shakeT = d; } },
   snapCam() { const p = this.player; this.cam.x = clamp(p.cx - W / 2, 0, Math.max(0, this.lv.w - W)); this.cam.y = clamp(p.cy - H * .58, 0, Math.max(0, this.lv.h - H)); },
   // 화면 끝 도달 여부 (규칙 2)
@@ -98,6 +100,7 @@ const World = {
     this.teus.draw(c);
     for (const e of order) if ((e.z || 0) >= 5) e.draw(c);
     Particles.draw(c);
+    if (this.player.koT > 0) drawStun(c, this.player, this.t);
     for (const e of this.ents) if (e.koT > 0 && e.hp > 0 && !e.down && !e.dead && !e.unseen) drawStun(c, e, this.t);
     if (th.front) th.front(c, cam, this.t, this.lv, this);
     c.restore();
@@ -162,7 +165,7 @@ const World = {
       c.fillStyle = p.hp <= 3 ? '#ff5d6c' : '#ff8a93'; rrect(c, 74, H - 56, Math.max(14, hpw), 14, 7); c.fill();
       c.font = font(12, true); c.fillStyle = '#fff'; c.fillText('HP', 78, H - 30);
       // 원거리 공격 종류 (쿨타임은 캐릭터 주위 링으로 표시)
-      c.fillStyle = '#cfefff'; c.font = font(11); c.fillText(Mods.has('spread') ? 'S 확산탄' : 'S 저격 관통탄', 220, H - 30);
+      c.fillStyle = '#cfefff'; c.font = font(11); c.fillText(Mods.has('spread') ? 'S 확산탄' : Mods.has('clockmag') ? 'S 태엽 탄창' : 'S 저격 관통탄', 220, H - 30);
     }
     // 장착 모듈 슬롯
     if (Mods.owned.length) {
@@ -174,6 +177,8 @@ const World = {
         if (id) drawModIcon(c, x + 15, by + 23, id, 9);
       });
       drawKey(c, 152, by + 7, 'E', 28);
+      const st = p.modStatus();
+      if (st) { c.font = font(12, true); const w = c.measureText(st).width + 20; c.fillStyle = 'rgba(0,0,0,.45)'; rrect(c, 194, by + 10, w, 24, 8); c.fill(); c.fillStyle = '#d8ffe6'; c.fillText(st, 204, by + 27); }
     }
     const b = this.boss;
     if (b && b.showBar) {

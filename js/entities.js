@@ -106,6 +106,41 @@ const SPREAD_NEAR = 120, SPREAD_FAR = 250, SPREAD_NEAR_MUL = 2, SPREAD_FAR_MUL =
 // [MOD:surge] 시작
 const SURGE_KING_AT = 5, SURGE_KING_HITS = 3, SURGE_KING_MUL = 2, SURGE_KING_SEC = 8;  // 일격 발동 중첩 · 일격 적중 수 · 배율 · 미사용 시 유지 시간
 // [MOD:surge] 끝
+// [MOD:clockmag] 시작
+const CLK = { n: 6, gap: .12, dmg: .7, hotDmg: 1.4, reload: 1.2, from: .55, to: .72, grace: .12, speed: 1400, life: .6 };   // 탄 수 · 연사 간격 · 발당 피해(보통/강화) · 재장전 초 · 정확 구간(진행도) · 직후 입력 무시(초) · 탄속 · 수명
+// [MOD:clockmag] 끝
+// [MOD:parasol] 시작
+const PARA = { max: 4, front: 44, h: 72, steep: 2 };   // 최대 저장 수 · 우산 앞 끝(몸 중심에서) · 높이 · 내리꽂는 각 한계(|vy| <= |vx| * steep)
+// Bullet 이 아니지만 날아와 부딪히는 보스 투사체 (클래스 이름). 새 투사체는 e.blockable = true 로도 표시할 수 있다
+const PARA_NAMES = ['HeSleepWave', 'IfesReflectBolt', 'LyreNote', 'PythonArrow', 'LBoomerang', 'HoneyJar', 'CheeseBlob'];
+// [MOD:parasol] 끝
+// [MOD:rewind] 시작
+const REWIND = { back: 3, cd: 30, tap: .3, inv: .4 };   // 되돌아가는 시간 · 재사용 · ↓ 두 번 인정 간격 · 직후 무적
+// [MOD:rewind] 끝
+// [MOD:coin] 시작
+const COIN = { every: 20, dur: 5, toss: .8 };   // 던지는 간격 · 효과 시간 · 도는 연출(초)
+// [MOD:coin] 끝
+// [MOD:decoy] 시작
+const DECOY = { life: 6, cd: 12 };   // 미끼 유지 · 사라진 뒤 재사용
+// 조준형 공격이 노리는 가짜 몸 (World.decoy). 피해 판정은 없다
+class TeusDecoy {
+  constructor(p) { this.w = p.w; this.h = PLAYER_H; this.x = p.x; this.y = p.feet - PLAYER_H; this.face = p.face; this.vx = 0; this.vy = 0; this.dead = false; this.onGround = true; this.crouch = false; this.dashT = 0; }
+  get cx() { return this.x + this.w / 2; }
+  get cy() { return this.y + this.h / 2; }
+  get feet() { return this.y + this.h; }
+}
+// [MOD:decoy] 끝
+// [MOD:echo] 시작
+const ECHO = { life: 3, arm: .15, inv: .25 };   // 잔상 유지 · 대시 직후 귀환 불가 시간 · 귀환 무적
+// [MOD:echo] 끝
+// [MOD:hook] 시작
+const HOOK = { up: 330, side: 260, speed: 1100 };   // 걸 수 있는 높이 · 가로 거리 · 끌려가는 속도
+// [MOD:hook] 끝
+// [MOD:steam] 시작
+const STEAM = { charge: .6, keep: .3, vy: -1080, sticky: -800, inv: .35 };   // 압력 충전 · ↓ 를 뗀 뒤 유지 · 도약 속도(보통/꿀) · 무적
+// [MOD:steam] 끝
+// 벽 박차기 (모듈이 아닌 기본 이동): 공중에서 벽 쪽 방향키를 누르면 미끄러지고, 점프하면 반대로 차고 나간다. 착지 전까지 같은 방향 벽은 한 번만
+const WALL = { slide: 140, vx: 380, vy: -720, lock: .18, grace: .12 };   // 미끄러지는 최대 속도 · 박차는 속도 · 방향키 무시 시간 · 벽에서 떨어진 뒤 인정 시간
 // [MOD:redbolt] 시작
 // 게임 마스터 숨김 모듈 (G.gmCombo, Shift+M 토글): A = 5연격(부채꼴 + 낙뢰, 5타 대지 가르기), S = 추적 광선. 재사용 대기 없음. MODULES 에는 없다.
 const REDBOLT = {
@@ -133,7 +168,14 @@ class Player extends Entity {
     this.barrier = false; this.barrierT = undefined; this.repairT = 8; this.drainN = 0; this.windLift = false; this.downed = false; this.dashSpd = 920;
     // 공격 모듈 확장 상태 (위성 수 · 일격 대기 · 급강하 · 모루/반사 재사용)
     this.sats = 0; this.satA = 0; this.satCd = new Map(); this.kingN = 0; this.kingT = 0;
-    this.dive = null; this.diveStun = 0; this.skyCD = 0; this.anvilCD = 0; this.cadCD = 0;
+    this.koT = 0; this.dive = null; this.diveStun = 0; this.skyCD = 0; this.anvilCD = 0; this.cadCD = 0;
+    // 아이디어 모듈 상태
+    this.clip = CLK.n; this.clipHot = false; this.reload = null; this.fireCD = 0;
+    this.guard = 0; this.guardFx = 0;
+    this.hist = []; this.rewCD = 0; this.downTap = 0;
+    this.coinT = COIN.every; this.coinToss = 0; this.coinHeads = false; this.coinGood = 0; this.coinBad = 0;
+    this.decoyT = 0; this.decoyCD = 0; this.echo = null; this.hook = null; this.hookUsed = false; this.steamP = 0; this.steamKeep = 0;
+    this.wallDir = 0; this.wallT = 0; this.wallLock = 0; this.kicked = 0; this.sliding = false; this.riseT = 0;
   }
   // 엎드리기/일어서기. 일어설 자리가 막혀 있으면(낮은 천장) 계속 엎드려 있는다. 발 위치는 그대로.
   setCrouch(on) {
@@ -144,7 +186,7 @@ class Player extends Entity {
     this.y = r.y; this.h = PLAYER_H; this.crouch = false;
   }
   get canDouble() { return !!(G.flags && G.flags.boots) || World.mode === 'bossrush'; } // 부츠 업그레이드(훈련장) 이후 상시
-  dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
+  dmgMult() { return (this.boostT > 0 ? 2 : 1) * this.coinMul() * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
   cdMult() { return Mods.has('gaze') ? .6 : 1; }
   heal(n, col = '#6dff9a') { if (this.hp >= this.maxHp) return; this.hp = Math.min(this.maxHp, this.hp + n); sfx('pickup'); for (let i = 0; i < 10; i++) Particles.add({ x: this.cx + rand(-14, 14), y: this.cy + rand(-20, 20), vy: -rand(40, 100), life: .7, size: 4, color: col, glow: true }); }
   // 공격 적중 시 모듈 효과
@@ -277,7 +319,8 @@ class Player extends Entity {
   fireSats() {
     const n = this.sats, mx = this.cx + this.face * 40, my = this.y + 29;
     this.sats = 0; this.skillCD = this.skillMax = .9 * this.cdMult(); this.shootT = .25; sfx('shot');
-    for (let i = 0; i < n; i++) World.add(new PlayerPellet(mx, my, this.face, n === 1 ? 0 : (i / (n - 1) - .5) * .4, { dmg: SAT_SHOT_DMG, color: '#cfe2ff', life: .5 }));
+    const bonus = this.takeGuard();
+    for (let i = 0; i < n; i++) World.add(new PlayerPellet(mx, my, this.face, n === 1 ? 0 : (i / (n - 1) - .5) * .4, { dmg: SAT_SHOT_DMG, color: '#cfe2ff', life: .5, bonus }));
   }
   drawSats(c) {
     for (let i = 0; i < this.sats; i++) {
@@ -320,7 +363,287 @@ class Player extends Entity {
     World.add(new ModRing(this.cx, this.cy, 64, '#ffd65a', .35)); Particles.burst(this.cx, this.cy, 12, { color: '#ffd65a', glow: true, max: 300 });
   }
   // [MOD:caduceus] 끝
+  // 아이디어 모듈의 시간 흐름 (대시 · 사다리 · 급강하 중에도 흐른다)
+  modTick(dt) {
+    const fighting = (World.mode === 'battle' || World.mode === 'bossrush') && !this.downed;
+    this.wallLock = Math.max(0, this.wallLock - dt); this.riseT = Math.max(0, this.riseT - dt);
+    // [MOD:clockmag] 시작
+    this.fireCD = Math.max(0, this.fireCD - dt);
+    if (this.reload) { this.reload.t += dt; if (this.reload.t >= this.reload.dur) this.loadClip(false); }
+    // [MOD:clockmag] 끝
+    // [MOD:parasol] 시작
+    this.guardFx = Math.max(0, this.guardFx - dt); if (!Mods.has('parasol')) this.guard = 0;
+    // [MOD:parasol] 끝
+    // [MOD:rewind] 시작
+    this.rewCD = Math.max(0, this.rewCD - dt); this.downTap = Math.max(0, this.downTap - dt);
+    if (Mods.has('rewind') && !this.downed) {
+      this.hist.push({ t: this.t, x: this.x, feet: this.feet, hp: this.hp });
+      while (this.hist.length > 1 && this.t - this.hist[0].t > REWIND.back) this.hist.shift();
+    } else this.hist.length = 0;
+    // [MOD:rewind] 끝
+    // [MOD:coin] 시작
+    if (Mods.has('coin') && fighting) {
+      this.coinGood = Math.max(0, this.coinGood - dt); this.coinBad = Math.max(0, this.coinBad - dt);
+      if (this.coinToss > 0) {
+        this.coinToss -= dt;
+        if (this.coinToss <= 0) {
+          this.coinToss = 0;
+          if (this.coinHeads) { this.coinGood = COIN.dur; sfx('pickup'); UI.bubble(this, '앞면! 피해 2배', 1.2); }
+          else { this.coinBad = COIN.dur; sfx('warn'); UI.bubble(this, '뒷면… 받는 피해 +1', 1.2); }
+        }
+      } else { this.coinT -= dt; if (this.coinT <= 0) { this.coinT = COIN.every; this.coinToss = COIN.toss; this.coinHeads = Math.random() < .5; sfx('beep'); } }
+    } else { this.coinT = COIN.every; this.coinToss = 0; this.coinGood = 0; this.coinBad = 0; }
+    // [MOD:coin] 끝
+    // [MOD:decoy] 시작
+    this.decoyCD = Math.max(0, this.decoyCD - dt);
+    if (this.decoyT > 0) {
+      this.decoyT -= dt;
+      if (this.decoyT <= 0 || !Mods.has('decoy') || !fighting || (World.boss && World.boss.down)) this.recallDecoy();
+    }
+    // [MOD:decoy] 끝
+    // [MOD:echo] 시작
+    if (this.echo) { this.echo.t -= dt; if (this.echo.t <= 0 || !Mods.has('echo')) this.echo = null; }
+    // [MOD:echo] 끝
+  }
+  // [MOD:clockmag] 시작
+  loadClip(hot) { this.clip = CLK.n; this.clipHot = hot; this.reload = null; sfx('ready'); }
+  clockSkill() {
+    const r = this.reload;
+    if (r) {
+      if (r.t < CLK.grace || r.tried) return; // 마지막 발을 누르던 연타는 봐 준다
+      const k = r.t / r.dur;
+      if (k >= CLK.from && k <= CLK.to) { this.loadClip(true); UI.bubble(this, '정확해! 강화 탄창', 1.1); World.add(new ModRing(this.cx, this.cy, 70, '#ffd36a', .45)); }
+      else { r.tried = true; sfx('close'); }
+      return;
+    }
+    if (this.fireCD > 0 || this.clip <= 0) return;
+    const hot = this.clipHot, bonus = this.takeGuard();
+    this.clip--; this.fireCD = CLK.gap; this.shootT = .16; sfx('shot');
+    World.add(new PlayerPellet(this.cx + this.face * 40, this.y + (this.crouch ? 16 : 29), this.face, 0, { dmg: hot ? CLK.hotDmg : CLK.dmg, color: hot ? '#ffd27a' : '#cfefff', life: CLK.life, speed: CLK.speed, pierce: hot, bonus }));
+    if (this.clip === 0) { const dur = CLK.reload * this.cdMult(); this.reload = { t: 0, dur, tried: false }; this.clipHot = false; }
+  }
+  drawClip(c) {
+    const x = this.cx, y = this.y - 14, r = this.reload;
+    c.save();
+    if (r) {
+      const w = 56, k = clamp(r.t / r.dur, 0, 1);
+      c.fillStyle = '#1b1b3a'; c.fillRect(x - w / 2 - 2, y - 2, w + 4, 11);
+      c.fillStyle = '#3a4566'; c.fillRect(x - w / 2, y, w, 7);
+      c.fillStyle = r.tried ? '#6b6f86' : '#ffd36a'; c.fillRect(x - w / 2 + w * CLK.from, y, w * (CLK.to - CLK.from), 7);
+      c.fillStyle = '#ffffff'; c.fillRect(x - w / 2 + w * k - 1.5, y - 3, 3, 13);
+    } else {
+      for (let i = 0; i < CLK.n; i++) {
+        c.fillStyle = '#1b1b3a'; c.fillRect(x - 26 + i * 9, y, 8, 9);
+        c.fillStyle = i < this.clip ? (this.clipHot ? '#ffd36a' : '#bfefff') : '#4a5272'; c.fillRect(x - 24.5 + i * 9, y + 1.5, 5, 6);
+      }
+    }
+    c.restore();
+  }
+  // [MOD:clockmag] 끝
+  // [MOD:parasol] 시작
+  parasolUp() { return Mods.has('parasol') && this.crouch && !this.downed && !this.hidden; }
+  parasolBox() { return { x: this.face > 0 ? this.cx - 2 : this.cx - PARA.front, y: this.feet - PARA.h, w: PARA.front + 2, h: PARA.h }; }
+  isProjectile(e) { return !e.dead && !e.reflected && !e.ally && (e instanceof Bullet || e.blockable === true || PARA_NAMES.includes(e.constructor.name)); }
+  // 정면: 몸 앞쪽에서, 프로메 쪽으로, 너무 가파르지 않게 날아오는 것
+  fromFront(x, vx, vy) { return vx * this.face < 0 && Math.abs(vy) <= Math.abs(vx) * PARA.steep && (x - this.cx) * this.face > -6; }
+  blockFx(x, y) {
+    this.guard = Math.min(PARA.max, this.guard + 1); this.guardFx = .18; sfx('close');
+    Particles.burst(x, y, 10, { color: '#9fe8ff', glow: true, max: 240 });
+  }
+  tryBlock(e) {
+    if (!this.parasolUp() || !e || typeof e.update !== 'function' || !this.isProjectile(e)) return false;
+    if (!this.fromFront(e.cx, e.vx || (e.dir || 0) * 340, e.vy || 0)) return false;
+    e.dead = true; this.blockFx(e.cx, e.cy); return true;
+  }
+  // 우산에 닿은(이번 프레임에 닿을) 투사체를 지운다. 보스가 배열로 들고 있는 것(아르제안의 번개창 · 항아리 정령)도 같은 규칙
+  guardStep(dt) {
+    if (!this.parasolUp()) return;
+    const box = this.parasolBox();
+    for (const e of World.ents) {
+      if (!this.isProjectile(e)) continue;
+      const vx = e.vx || (e.dir || 0) * 340, vy = e.vy || 0;
+      if (overlap(e, box) || overlap({ x: e.x + vx * dt, y: e.y + vy * dt, w: e.w, h: e.h }, box)) this.tryBlock(e);
+    }
+    const b = World.boss; if (!b) return;
+    const inBox = (x, y) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+    for (const z of b.zb || []) {
+      if (z.state !== 'fly' || z.refl || z.hit || !this.fromFront(z.cx, z.vx, z.vy)) continue;
+      const ux = Math.cos(z.ang) * z.len / 2, uy = Math.sin(z.ang) * z.len / 2;
+      if (![-1, -.5, 0, .5, 1].some(k => inBox(z.cx + ux * k, z.cy + uy * k) || inBox(z.cx + ux * k + z.vx * dt, z.cy + uy * k + z.vy * dt))) continue;
+      z.state = 'burst'; z.t = 0; this.blockFx(this.cx + this.face * PARA.front, clamp(z.cy + uy, box.y, box.y + box.h));
+    }
+    const g = b.zgc && b.zgc.cur;
+    for (const w of (g && g.ws) || []) if (!w.gone && w.t >= .9 && inBox(w.x, w.y) && (w.x - this.cx) * this.face > -6) { w.gone = true; this.blockFx(w.x, w.y); }
+  }
+  // 막아서 모은 힘: 다음 원거리 공격에 더한다. { v } 를 여러 탄이 함께 들면 먼저 맞은 탄이 쓴다
+  takeGuard() { const v = this.guard; this.guard = 0; return v ? { v } : null; }
+  drawParasol(c) {
+    if (this.parasolUp()) {
+      c.save(); c.translate(this.cx + this.face * (this.guardFx > 0 ? 11 : 14), this.feet - 36); c.rotate(this.face * Math.PI / 2);
+      drawOpenCanopy(c, { t: this.t }); c.restore();
+    }
+    if (this.guard > 0) {
+      c.save(); const x = this.cx - (this.guard - 1) * 6, y = this.feet + 9;
+      for (let i = 0; i < this.guard; i++) { c.fillStyle = '#9fe8ff'; c.strokeStyle = '#1b1b3a'; c.lineWidth = 2; c.beginPath(); c.moveTo(x + i * 12, y - 6); c.lineTo(x + i * 12 + 5, y); c.lineTo(x + i * 12, y + 6); c.lineTo(x + i * 12 - 5, y); c.closePath(); c.stroke(); c.fill(); }
+      c.restore();
+    }
+  }
+  // [MOD:parasol] 끝
+  // [MOD:rewind] 시작
+  // 돌아갈 곳: 3초 안의 가장 오래된 기록 중 지금 지형에 끼지 않는 것
+  rewindSpot() { return this.hist.find(h => !World.solids.some(s => overlap({ x: h.x, y: h.feet - PLAYER_H, w: this.w, h: PLAYER_H }, s))); }
+  rewind() {
+    const h = this.rewindSpot(); if (!h) return false;
+    const from = { x: this.cx, y: this.cy };
+    this.crouch = false; this.h = PLAYER_H; this.x = h.x; this.y = h.feet - PLAYER_H; this.hp = h.hp;
+    this.vx = 0; this.vy = 0; this.dashT = 0; this.atk = null; this.cancelAim(); this.dive = null; this.hook = null; this.glide = false; this.knock = 0; this.stickyT = 0;
+    this.invT = Math.max(this.invT, REWIND.inv); this.rewCD = REWIND.cd; this.hist.length = 0;
+    sfx('blink'); UI.flash('#9fd0ff', .18); UI.bubble(this, '되감기!', .9);
+    World.add(new ModRing(from.x, from.y, 56, '#9fd0ff', .35)); World.add(new ModRing(this.cx, this.cy, 70, '#ffd36a', .45));
+    return true;
+  }
+  drawRewindMark(c) {
+    if (!Mods.has('rewind') || this.rewCD > 0 || !(World.mode === 'battle' || World.mode === 'bossrush')) return;
+    const h = this.hist[0]; if (!h || Math.hypot(h.x - this.x, h.feet - this.feet) < 30) return;
+    const x = h.x + this.w / 2, y = h.feet - 30, a = this.t * 3;
+    c.save(); c.globalAlpha = .5; c.strokeStyle = '#ffd36a'; c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, 11, 0, Math.PI * 2); c.moveTo(x, y); c.lineTo(x + Math.sin(-a) * 8, y - Math.cos(-a) * 8); c.moveTo(x, y); c.lineTo(x + 5, y); c.stroke();
+    c.restore();
+  }
+  // [MOD:rewind] 끝
+  // [MOD:decoy] 시작
+  placeDecoy() {
+    const d = new TeusDecoy(this), t = World.teus;
+    World.decoy = d; this.decoyT = DECOY.life;
+    t.mode = 'goto'; t.target = this.decoySpot = { x: d.cx, y: d.cy - 6 };
+    sfx('beep'); UI.bubble(t, '여기는 내가 맡을게!', 1.2);
+  }
+  recallDecoy() {
+    if (World.teus && World.teus.target === this.decoySpot) World.teus.follow();
+    if (World.decoy) World.decoy = null;
+    this.decoyT = 0; this.decoyCD = DECOY.cd; sfx('close');
+  }
+  drawDecoy(c) {
+    const d = World.decoy; if (!d || !(this.decoyT > 0)) return;
+    const r = 30 + Math.sin(this.t * 7) * 3;
+    c.save(); c.strokeStyle = '#ff7a86'; c.lineWidth = 2.5; c.globalAlpha = .85;
+    c.beginPath(); c.arc(d.cx, d.cy - 6, r, 0, Math.PI * 2);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; c.moveTo(d.cx + Math.cos(a) * (r - 6), d.cy - 6 + Math.sin(a) * (r - 6)); c.lineTo(d.cx + Math.cos(a) * (r + 8), d.cy - 6 + Math.sin(a) * (r + 8)); }
+    c.stroke(); c.globalAlpha = 1; c.fillStyle = '#ffd6da'; c.font = font(12, true); c.textAlign = 'center'; c.fillText('미끼 ' + Math.ceil(this.decoyT), d.cx, d.cy - 48);
+    c.restore();
+  }
+  // [MOD:decoy] 끝
+  // [MOD:echo] 시작
+  // 잔상으로 귀환 (성공하면 true). 대시가 봉인되어 대시 재사용이 평소보다 길면 돌아갈 수 없다
+  echoBack() {
+    const e = this.echo;
+    if (!e || !Mods.has('echo') || e.t > ECHO.life - ECHO.arm || this.dashCD > .46) return false;
+    if (World.solids.some(s => overlap({ x: e.x, y: e.feet - this.h, w: this.w, h: this.h }, s))) return false;
+    Particles.burst(this.cx, this.cy, 14, { color: '#9fd0ff', glow: true, max: 300 });
+    this.x = e.x; this.y = e.feet - this.h; this.vx = 0; this.vy = 0; this.dashT = 0; this.dashCD = .45; this.invT = Math.max(this.invT, ECHO.inv);
+    this.atk = null; this.cancelAim(); this.glide = false; this.hook = null; this.echo = null;
+    sfx('blink'); World.add(new ModRing(this.cx, this.cy, 70, '#9fd0ff', .4));
+    return true;
+  }
+  drawEcho(c) {
+    const e = this.echo; if (!e) return;
+    const x = e.x + this.w / 2;
+    c.save(); c.globalAlpha = .22 + .16 * (e.t / ECHO.life) + (e.t < .7 && Math.floor(this.t * 12) % 2 ? .15 : 0);
+    drawProme(c, x, e.feet, e.face, { t: 0, boots: this.canDouble });
+    c.globalAlpha = .8; c.strokeStyle = '#9fd0ff'; c.lineWidth = 3; c.beginPath(); c.arc(x, e.feet - 78, 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (e.t / ECHO.life)); c.stroke();
+    c.restore();
+  }
+  // [MOD:echo] 끝
+  // [MOD:hook] 시작
+  findHook() {
+    let best = null, bd = 1e9;
+    for (const s of World.oneway) {
+      const rise = this.feet - s.y; if (rise < 30 || rise > HOOK.up) continue;
+      const hx = clamp(this.cx + this.face * 40, s.x + 14, s.x + s.w - 14), dx = hx - this.cx;
+      if (Math.abs(dx) > HOOK.side) continue;
+      const d = Math.hypot(dx, rise) + (dx * this.face < -40 ? 200 : 0);
+      if (d < bd) { bd = d; best = { s, off: hx - s.x, t: 0 }; }
+    }
+    return best;
+  }
+  hookStep(dt) {
+    const k = this.hook; k.t += dt;
+    const tx = k.s.x + k.off, ty = k.s.y, dx = tx - this.cx, dy = ty - this.feet, d = Math.hypot(dx, dy), step = HOOK.speed * dt * clamp(k.t / .08, .3, 1);
+    this.vx = 0; this.vy = 0;
+    if (!World.oneway.includes(k.s) || k.t > 1) { this.hook = null; return; }
+    const ox = this.x, oy = this.y;
+    if (d <= step) { this.x = tx - this.w / 2; this.y = ty - this.h; this.hook = null; this.onGround = true; sfx('land'); Particles.burst(this.cx, this.feet, 8, { color: '#cbb', max: 140, g: 300 }); }
+    else { this.x += dx / d * step; this.y += dy / d * step; }
+    if (World.solids.some(s => overlap(this, s))) { this.x = ox; this.y = oy; this.hook = null; }
+  }
+  drawHook(c) {
+    const k = this.hook; if (!k) return;
+    const x = k.s.x + k.off, y = k.s.y + 4;
+    c.save(); c.lineCap = 'round';
+    c.strokeStyle = '#1b1b3a'; c.lineWidth = 5; c.beginPath(); c.moveTo(this.cx, this.y + 22); c.lineTo(x, y); c.stroke();
+    c.strokeStyle = '#cfd8ee'; c.lineWidth = 2; c.stroke();
+    c.strokeStyle = '#1b1b3a'; c.lineWidth = 6; c.beginPath(); c.arc(x, y + 2, 7, 0, Math.PI); c.stroke(); c.strokeStyle = '#f4cf55'; c.lineWidth = 3; c.stroke();
+    c.restore();
+  }
+  // [MOD:hook] 끝
+  // [MOD:steam] 시작
+  steamReady() { return Mods.has('steam') && this.steamKeep > 0; }
+  steamStep(dt) {
+    if (!Mods.has('steam')) { this.steamP = 0; this.steamKeep = 0; return; }
+    if (this.crouch) {
+      const was = this.steamP;
+      this.steamP = Math.min(1, this.steamP + dt / STEAM.charge);
+      if (this.steamP >= 1) { this.steamKeep = STEAM.keep; if (was < 1) sfx('ready'); }
+      if (Math.random() < dt * 20 * (.4 + this.steamP)) Particles.add({ x: this.cx + rand(-18, 18), y: this.feet - 4, vx: rand(-90, 90), vy: -rand(10, 60), life: .45, size: rand(3, 4 + 4 * this.steamP), color: 'rgba(230,240,255,.6)' });
+    } else { this.steamKeep = Math.max(0, this.steamKeep - dt); if (this.steamKeep <= 0) this.steamP = 0; }
+  }
+  steamJump() {
+    this.setCrouch(false);
+    this.vy = this.stickyT > 0 ? STEAM.sticky : STEAM.vy; this.invT = Math.max(this.invT, STEAM.inv); this.riseT = .4; this.steamP = 0; this.steamKeep = 0;
+    sfx('boom'); World.shake(5, .15); Particles.burst(this.cx, this.feet, 24, { color: 'rgba(240,248,255,.85)', max: 340, g: 200, size: 8 });
+  }
+  drawSteam(c) {
+    if (!(this.steamP > 0)) return;
+    const w = 40, x = this.cx - w / 2, y = this.feet + 5;
+    c.save(); c.fillStyle = '#1b1b3a'; c.fillRect(x - 2, y - 2, w + 4, 9);
+    c.fillStyle = this.steamP >= 1 ? (Math.floor(this.t * 12) % 2 ? '#ffffff' : '#ffd36a') : '#bfe8ff'; c.fillRect(x, y, w * this.steamP, 5);
+    c.restore();
+  }
+  // [MOD:steam] 끝
+  // 붙어 있는 벽의 방향 (-1 왼쪽 · 1 오른쪽 · 0 없음): 아레나 · 맵 경계와 단단한 벽
+  wallSide() {
+    const L = World;
+    for (const d of [-1, 1]) {
+      if (L.lv.walls !== false && (d < 0 ? this.x <= (L.minX ?? 0) + 1 : this.x + this.w >= (L.maxX ?? L.lv.w) - 1)) return d;
+      const probe = { x: d < 0 ? this.x - 2 : this.x + this.w, y: this.y + 8, w: 2, h: this.h - 24 };
+      if (L.solids.some(s => overlap(probe, s))) return d;
+    }
+    return 0;
+  }
+  coinMul() { return this.coinGood > 0 ? 2 : 1; }
+  // HUD 의 모듈 상태 한 줄 (없으면 빈 글자)
+  modStatus() {
+    const out = [];
+    if (Mods.has('rewind')) out.push(this.rewCD > 0 ? `되감기 ${Math.ceil(this.rewCD)}초` : '↓↓ 되감기');
+    if (Mods.has('decoy')) out.push(this.decoyT > 0 ? `미끼 ${Math.ceil(this.decoyT)}초 (C 회수)` : this.decoyCD > 0 ? `미끼 ${Math.ceil(this.decoyCD)}초` : 'C 테우스 미끼');
+    if (Mods.has('coin') && (World.mode === 'battle' || World.mode === 'bossrush')) out.push(this.coinGood > 0 ? `앞면 ${Math.ceil(this.coinGood)}초` : this.coinBad > 0 ? `뒷면 ${Math.ceil(this.coinBad)}초` : `동전 ${Math.max(0, Math.ceil(this.coinT))}초`);
+    if (Mods.has('parasol') && this.guard > 0) out.push(`우산 +${this.guard}`);
+    return out.join(' · ');
+  }
+  // [MOD:coin] 시작
+  drawCoin(c) {
+    if (!(this.coinToss > 0 || this.coinGood > 0 || this.coinBad > 0)) return;
+    const tossing = this.coinToss > 0, k = tossing ? 1 - this.coinToss / COIN.toss : 1;
+    const x = this.cx, y = this.y - (tossing ? 28 + Math.sin(k * Math.PI) * 54 : 34), head = tossing ? Math.cos(k * 30) > 0 : this.coinGood > 0;
+    c.save(); c.translate(x, y); c.scale(tossing ? Math.max(.15, Math.abs(Math.cos(k * 30))) : 1, 1);
+    c.fillStyle = head ? '#ffd36a' : '#9aa0b8'; c.strokeStyle = '#1b1b3a'; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#1b1b3a'; c.font = font(12, true); c.textAlign = 'center'; c.fillText(head ? '앞' : '뒤', 0, 4.5);
+    c.restore();
+  }
+  // [MOD:coin] 끝
   bubblePos() { return { x: this.cx, y: this.y - 26 }; }
+  // 기절: sec 초 동안 조작 불가 (중력·피격은 그대로). 보스 기믹에서 호출한다
+  stun(sec) { if (this.downed) return; this.koT = Math.max(this.koT, sec); this.dashT = 0; this.vx = 0; this.atk = null; this.cancelAim(); this.hook = null; this.steamP = 0; this.steamKeep = 0; sfx('warn'); }
   update(dt) {
     super.update(dt);
     this.surgeT = Math.max(0, (this.surgeT || 0) - dt); if (this.surgeT <= 0) this.surge = 0;
@@ -329,6 +652,7 @@ class Player extends Entity {
     this.skyCD = Math.max(0, this.skyCD - dt); this.anvilCD = Math.max(0, this.anvilCD - dt); this.cadCD = Math.max(0, this.cadCD - dt);
     if (this.kingN > 0) { this.kingT -= dt; if (this.kingT <= 0) this.kingN = 0; }
     // [MOD:timers] 끝
+    this.modTick(dt);
     // 보조 모듈: 방벽 · 수리 · 크림치즈허니
     const fighting = (World.mode === 'battle' || World.mode === 'bossrush') && !this.downed;
     if (Mods.has('barrier') && fighting) { if (!this.barrier) { this.barrierT = (this.barrierT ?? 15) - dt; if (this.barrierT <= 0) { this.barrier = true; this.barrierT = 15; sfx('open'); } } } else this.barrier = false;
@@ -340,7 +664,8 @@ class Player extends Entity {
       if (Math.random() < dt * 24) Particles.add({ x: e.cx + rand(-e.w / 3, e.w / 3), y: e.y + rand(0, e.h * .6), vx: rand(-15, 15), vy: -rand(50, 110), life: .45, size: rand(3, 5), color: Math.random() < .5 ? '#ff9a3c' : '#ffd05a', glow: true });
       if (e.burnAcc >= 1) { e.burnAcc -= 1; if (e.hittable && !(e.active === false && e.showBar !== undefined)) e.hurt(1, { cx: e.cx }, {}); }
     }
-    const I = Input, ctl = this.ctrl && !UI.busy() && !this.downed;
+    if (this.koT > 0) { this.koT -= dt; this.atk = null; this.cancelAim(); this.hook = null; this.glide = false; this.glideArmed = false; this.jumpBuf = 0; }
+    const I = Input, ctl = this.ctrl && !UI.busy() && !this.downed && !(this.koT > 0);
     this.invT = Math.max(0, this.invT - dt); this.hurtT = Math.max(0, this.hurtT - dt);
     this.dashCD = Math.max(0, this.dashCD - dt);
     if (this.skillCD > 0 && !this.aim) { this.skillCD = Math.max(0, this.skillCD - dt); if (this.skillCD === 0) { this.readyT = .35; sfx('ready'); } }
@@ -354,10 +679,21 @@ class Player extends Entity {
     // [MOD:satellite] 끝
     const L = ctl && I.held('left'), R = ctl && I.held('right');
     if (ctl && I.hit('jump')) this.jumpBuf = .12;
+    // [MOD:rewind] 시작
+    if (Mods.has('rewind') && ctl && I.hit('down') && !this.climb && !this.nearLadder()) {
+      if (this.downTap > 0 && this.rewCD <= 0 && this.rewind()) { this.downTap = 0; return; }
+      this.downTap = REWIND.tap;
+    }
+    // [MOD:rewind] 끝
+    // [MOD:decoy] 시작
+    if (Mods.has('decoy') && ctl && I.hit('decoy') && (World.mode === 'battle' || World.mode === 'bossrush')) {
+      if (this.decoyT > 0) this.recallDecoy(); else if (this.decoyCD <= 0) this.placeDecoy(); else sfx('close');
+    }
+    // [MOD:decoy] 끝
 
     // 사다리
     if (this.climb) {
-      this.setCrouch(false);
+      this.setCrouch(false); this.hook = null; this.steamP = 0; this.steamKeep = 0;
       const lad = this.climb;
       this.vx = 0; this.vy = 0;
       if (ctl && I.held('up')) this.vy = -230;
@@ -395,13 +731,35 @@ class Player extends Entity {
       if (near && ctl && ((I.held('up') && this.y + this.h > lad.y + 6) || (I.held('down') && this.y + this.h < lad.y + lad.h - 6))) { this.climb = lad; this.atk = null; this.cancelAim(); this.glide = false; return; }
     }
 
+    // [MOD:hook] 시작
+    if (this.hook) { this.hookStep(dt); return; }
+    // [MOD:hook] 끝
+
     // 엎드리기 (지상에서 ↓, 공격 · 조준 · 대시 중에는 풀림)
     this.setCrouch(ctl && I.held('down') && this.onGround && !this.atk && !this.aim && this.dashT <= 0);
     this.crK += ((this.crouch ? 1 : 0) - this.crK) * Math.min(1, dt * 18);
+    // [MOD:parasol] 시작
+    if (this.parasolUp()) { if (L && !R) this.face = -1; if (R && !L) this.face = 1; this.guardStep(dt); }
+    // [MOD:parasol] 끝
+    // [MOD:steam] 시작
+    this.steamStep(dt);
+    // [MOD:steam] 끝
+    // [MOD:echo] 시작
+    if (ctl && I.hit('dash') && this.echoBack()) { World.onPlayerDash && World.onPlayerDash(); return; }
+    // [MOD:echo] 끝
+    // [MOD:hook] 시작
+    if (Mods.has('hook') && ctl && I.hit('dash') && I.held('up') && !this.onGround && !this.hookUsed && this.dashCD <= 0) {
+      const k = this.findHook();
+      if (k) { this.hook = k; this.hookUsed = true; this.dashCD = .45; this.dashT = 0; this.atk = null; this.cancelAim(); this.glide = false; this.glideArmed = false; this.stat.dash++; sfx('aim'); sfx('dash'); World.onPlayerDash && World.onPlayerDash(); return; }
+    }
+    // [MOD:hook] 끝
 
     // 대시
     if (ctl && I.hit('dash') && this.dashCD <= 0 && (this.onGround || this.airDash > 0)) {
       const blink = Mods.has('blink');
+      // [MOD:echo] 시작
+      if (Mods.has('echo')) this.echo = { x: this.x, feet: this.feet, face: this.face, t: ECHO.life };
+      // [MOD:echo] 끝
       this.dashT = blink ? .09 : .18; this.dashCD = blink ? .35 : .45; this.invT = Math.max(this.invT, blink ? .3 : .22); this.dashSpd = blink ? 2600 : 920; this.dodgeWin = .3;
       if (!this.onGround) this.airDash--;
       if (blink) { sfx('blink'); for (let i = 0; i < 12; i++) Particles.add({ x: this.cx + rand(-10, 10), y: this.y + rand(0, 60), vx: rand(-40, 40), vy: rand(-40, 40), life: .35, size: 4, color: '#9dffb8', glow: true }); }
@@ -423,23 +781,37 @@ class Player extends Entity {
     let want = (R ? 1 : 0) - (L ? 1 : 0);
     if ((this.atk && this.onGround) || (this.aim && !this.aim.charging) || this.crouch) want = 0;
     if (this.knock > 0) { this.knock -= dt; }
-    else {
+    else if (!(this.wallLock > 0)) {
       const target = want * speed;
       if (this.vx < target) this.vx = Math.min(target, this.vx + accel * dt);
       else if (this.vx > target) this.vx = Math.max(target, this.vx - accel * dt);
     }
-    if (want && !this.atk && !this.aim) this.face = want;
+    if (want && !this.atk && !this.aim && !(this.wallLock > 0)) this.face = want;
 
     // 하향 점프: 공중에 뜬 발판 위에서 ↓ + 점프
-    if (ctl && this.jumpBuf > 0 && I.held('down') && this.onGround && this.onOneway()) {
+    if (ctl && this.jumpBuf > 0 && I.held('down') && this.onGround && this.onOneway() && !this.steamReady()) {
       this.dropT = .22; this.y += 3; this.vy = 160; this.onGround = false; this.coyote = 0; this.jumpBuf = 0; sfx('step');
       Particles.burst(this.cx, this.feet, 5, { color: '#cbb', max: 70, g: 300 });
     }
     // 점프 · 더블점프 · 활공
-    if (this.onGround) { this.coyote = .1; this.jumpsUsed = 0; this.airDash = Mods.has('blink') ? 2 : 1; this.glideArmed = false; }
+    if (this.onGround) { this.coyote = .1; this.jumpsUsed = 0; this.airDash = Mods.has('blink') ? 2 : 1; this.glideArmed = false; this.hookUsed = false; this.kicked = 0; }
     else this.coyote -= dt;
+    // 벽 박차기: 공중에서 벽 쪽으로 밀며 떨어지는 동안 미끄러진다
+    const wd = this.onGround || !ctl ? 0 : this.wallSide();
+    this.sliding = !!wd && (wd < 0 ? L && !R : R && !L) && this.vy > 0 && wd !== this.kicked;
+    if (this.sliding) { this.wallDir = wd; this.wallT = WALL.grace; } else this.wallT = this.onGround ? 0 : Math.max(0, this.wallT - dt);
     if (this.jumpBuf > 0) {
-      if (this.coyote > 0) { this.vy = this.stickyT > 0 ? -560 : -760; this.coyote = 0; this.jumpsUsed = 1; this.jumpBuf = 0; sfx('jump'); Particles.burst(this.cx, this.feet, 6, { color: '#cbb', max: 90, g: 300 }); }
+      // [MOD:steam] 시작
+      if (this.coyote > 0 && this.steamReady()) { this.coyote = 0; this.jumpsUsed = 1; this.jumpBuf = 0; this.steamJump(); }
+      else
+      // [MOD:steam] 끝
+      if (this.coyote <= 0 && this.wallT > 0) {
+        const d = this.wallDir;
+        this.vy = this.stickyT > 0 ? WALL.vy * .75 : WALL.vy; this.vx = -d * WALL.vx; this.face = -d; this.wallLock = WALL.lock; this.knock = 0;
+        this.kicked = d; this.wallT = 0; this.sliding = false; this.jumpsUsed = 1; this.jumpBuf = 0; this.glide = false; this.glideArmed = false; sfx('djump');
+        Particles.burst(d < 0 ? this.x : this.x + this.w, this.cy + 10, 10, { color: '#cbb', max: 200, g: 300 });
+      }
+      else if (this.coyote > 0) { this.vy = this.stickyT > 0 ? -560 : -760; this.coyote = 0; this.jumpsUsed = 1; this.jumpBuf = 0; sfx('jump'); Particles.burst(this.cx, this.feet, 6, { color: '#cbb', max: 90, g: 300 }); }
       else {
         this.glideArmed = true; // 공중에서 누르면 활공 준비. 더블 점프를 쓰지 않았다면 입력을 남겨 두어, 착지 직전에 누른 점프가 착지 즉시 이어지게 한다(점프 버퍼)
         if (this.canDouble && this.jumpsUsed < 2) {
@@ -450,7 +822,7 @@ class Player extends Entity {
     }
     if (!I.held('jump') || !ctl) this.glideArmed = false;
     if (ctl && I.held('jump') && this.vy < 0 && !this.onGround) this.vy += 0; // 가변 점프는 아래에서
-    if (!I.held('jump') && this.vy < -300 && !this.onGround && !this.windLift) this.vy += 2600 * dt; // 짧게 누르면 낮게
+    if (!I.held('jump') && this.vy < -300 && !this.onGround && !this.windLift && !(this.riseT > 0)) this.vy += 2600 * dt; // 짧게 누르면 낮게
     this.glide = !this.onGround && this.glideArmed && (this.vy > -60 || this.windLift) && !this.atk && !this.aim;
 
     // 바람(상승 기류)
@@ -466,6 +838,10 @@ class Player extends Entity {
     this.vy += grav * dt;
     const maxFall = this.glide ? (Mods.has('gale') ? 56 : 96) : 950;
     if (this.vy > maxFall) this.vy = this.glide ? lerp(this.vy, maxFall, .25) : maxFall;
+    if (this.sliding && this.vy > WALL.slide) {
+      this.vy = WALL.slide;
+      if (Math.random() < dt * 30) Particles.add({ x: this.wallDir < 0 ? this.x : this.x + this.w, y: this.feet - rand(0, 30), vx: -this.wallDir * rand(20, 80), vy: -rand(10, 60), g: 300, life: .35, size: 4, color: '#cbb' });
+    }
     if (this.glide) this.stat.glideT += dt;
     if (this.aim && !this.aim.charging && this.vy > 60) this.vy = 60; // 공중 조준 중에는 천천히 떨어짐 (과부하 충전 중에는 제외: 오래 떠 있지 못하게)
 
@@ -523,12 +899,17 @@ class Player extends Entity {
       World.add(new ModAnvil(clamp(this.cx + this.face * 44, 24, World.lv.w - 24), this.feet)); this.anvilCD = ANVIL_CD;
     }
     // [MOD:anvil] 끝
+    // [MOD:clockmag] 시작
+    if (Mods.has('clockmag')) { if (ctl && I.hit('skill') && !G.gmCombo) this.clockSkill(); }
+    else { this.clip = CLK.n; this.clipHot = false; this.reload = null; }
+    // [MOD:clockmag] 끝
     // 원거리 스킬 (관통탄)
-    if (ctl && I.hit('skill') && this.skillCD <= 0 && !this.aim) {
+    if (ctl && I.hit('skill') && this.skillCD <= 0 && !this.aim && !Mods.has('clockmag')) {
       if (Mods.has('satellite') && this.sats > 0) this.fireSats();
       else if (Mods.has('spread')) {
         this.skillCD = this.skillMax = .9 * this.cdMult(); this.shootT = .25; sfx('shot');
-        for (const a of [-.16, -.05, .05, .16]) World.add(new PlayerPellet(this.cx + this.face * 40, this.y + 29, this.face, a, { range: true }));
+        const bonus = this.takeGuard();
+        for (const a of [-.16, -.05, .05, .16]) World.add(new PlayerPellet(this.cx + this.face * 40, this.y + 29, this.face, a, { range: true, bonus }));
       } else {
         this.aim = { t: 0, dur: Mods.has('eclipse') ? .28 : .55 }; this.atk = null; this.skillCD = 1; sfx('aim');
       }
@@ -544,7 +925,10 @@ class Player extends Entity {
       if (fire) {
         this.aim = null; this.skillCD = this.skillMax = .9 * this.cdMult(); this.shootT = .3; UI.flash('#dffcff', .12); this.knock = .12;
         this.vx = -this.face * 230; sfx('snipe'); World.shake(5, .12);
-        World.add(new PlayerShot(mx, my, this.face, a.stage));
+        const shot = World.add(new PlayerShot(mx, my, this.face, a.stage));
+        // [MOD:parasol] 시작
+        shot.bonus = this.guard; this.guard = 0;
+        // [MOD:parasol] 끝
         // [MOD:overload] 시작
         if (a.stage === 3) this.fireOverloadLasers(mx, my);
         // [MOD:overload] 끝
@@ -614,6 +998,9 @@ class Player extends Entity {
     c.restore();
   }
   damage(dmg, from) {
+    // [MOD:parasol] 시작
+    if (this.tryBlock(from)) return false; // 우산에 정면으로 부딪힌 투사체
+    // [MOD:parasol] 끝
     // 그림자 회피 모듈: 대시로 아슬아슬하게 피하면 적의 시간만 느려진다. 그동안 프로메는 제 속도 · 무적 · 피해 2배
     if (this.invT > 0 && this.dodgeWin > 0 && !this.dead && World.mode !== 'peace' && !(World.slowT > 0) && Mods.has('shadow')) {
       this.dodgeWin = 0; World.slowT = SHADOW_SLOW_SEC;
@@ -626,6 +1013,10 @@ class Player extends Entity {
       for (let i = 0; i < 16; i++) { const a = rand(0, 6.28); Particles.add({ x: this.cx, y: this.cy, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, life: .4, size: 4, color: '#7fb8ff', glow: true }); }
       UI.bubble(this, '방벽!', .9); return false;
     }
+    // [MOD:coin] 시작
+    if (this.coinBad > 0 && dmg > 0) dmg += 1;
+    // [MOD:coin] 끝
+    this.hook = null; this.steamP = 0; this.steamKeep = 0;
     const grace = Mods.has('grace') ? 1.8 : .9;
     this.invT = grace; this.hurtT = Math.min(grace, 1.2); this.knock = .18;
     this.vx = (this.cx < (from?.cx ?? from?.x ?? this.cx) ? -1 : 1) * 320; this.vy = -360;
@@ -662,9 +1053,18 @@ class Player extends Entity {
     if (this.onGround && !this._wasG && (this._lastVy || 0) > 420) this._landT = .16;
     this._landT = Math.max(0, (this._landT || 0) - Math.max(0, this.t - (this._drawT ?? this.t))); this._drawT = this.t; this._wasG = this.onGround; this._lastVy = this.vy;
     st.land = this._landT / .16;
-    st.sniper = this.shootT > 0 && !Mods.has('spread');
+    st.sniper = this.shootT > 0 && !Mods.has('spread') && !Mods.has('clockmag');
     st.crouch = this.crK;
     if (this.climb && !this.climbMoving) st.t = 0;
+    // [MOD:echo] 시작
+    this.drawEcho(c);
+    // [MOD:echo] 끝
+    // [MOD:rewind] 시작
+    this.drawRewindMark(c);
+    // [MOD:rewind] 끝
+    // [MOD:decoy] 시작
+    this.drawDecoy(c);
+    // [MOD:decoy] 끝
     if (this.onGround) drawShadow(c, this.cx, this.feet);
     if (this.aim) this.drawSight(c, st.aim);
     this.drawSkillRing(c);
@@ -675,6 +1075,9 @@ class Player extends Entity {
       if (Mods.has('ltaunt')) { c.save(); c.fillStyle = '#ffd93d'; c.shadowColor = '#ffd93d'; c.shadowBlur = 12; const hx = this.cx + this.face * 4, hy = this.y + 2; c.fillRect(hx - 4, hy - 8, 3, 10); c.fillRect(hx - 4, hy, 8, 3); c.restore(); }
       c.save(); c.fillStyle = '#ffe08a'; c.font = font(12, true); c.textAlign = 'center'; c.fillText('피해 ×2', this.cx, this.y - 16); c.restore();
     }
+    // [MOD:hook] 시작
+    this.drawHook(c);
+    // [MOD:hook] 끝
     if (this.barrier) { c.save(); c.globalAlpha = .55 + Math.sin(this.t * 6) * .15; c.strokeStyle = '#7fb8ff'; c.fillStyle = 'rgba(127,184,255,.12)'; c.shadowColor = '#7fb8ff'; c.shadowBlur = 14; c.lineWidth = 2.5; c.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + this.t; const px = this.cx + Math.cos(a) * 46, py = this.cy + Math.sin(a) * 46; i ? c.lineTo(px, py) : c.moveTo(px, py); } c.closePath(); c.fill(); c.stroke(); c.restore(); }
     if (this.surge > 0) { c.save(); c.fillStyle = '#ffd36a'; c.shadowColor = '#ffb43d'; c.shadowBlur = 8; c.font = font(12, true); c.textAlign = 'center'; c.fillText('위광 ' + '◆'.repeat(this.surge), this.cx, this.y - (this.boostT > 0 ? 30 : 16)); c.restore(); }
     if (this.dashT > 0) { c.globalAlpha = .35; drawProme(c, this.cx - this.face * 24, this.feet, this.face, st); c.globalAlpha = 1; }
@@ -700,6 +1103,18 @@ class Player extends Entity {
     // [MOD:satellite] 시작
     if (this.sats > 0 && Mods.has('satellite')) this.drawSats(c);
     // [MOD:satellite] 끝
+    // [MOD:parasol] 시작
+    this.drawParasol(c);
+    // [MOD:parasol] 끝
+    // [MOD:clockmag] 시작
+    if (Mods.has('clockmag') && (this.reload || this.clip < CLK.n || this.clipHot || World.mode === 'bossrush' || World.mode === 'battle')) this.drawClip(c);
+    // [MOD:clockmag] 끝
+    // [MOD:steam] 시작
+    this.drawSteam(c);
+    // [MOD:steam] 끝
+    // [MOD:coin] 시작
+    this.drawCoin(c);
+    // [MOD:coin] 끝
   }
 }
 
@@ -713,7 +1128,7 @@ class PlayerShot extends Entity {
     for (const e of World.ents) {
       if (e.hittable && !e.dead && !this.hits.has(e) && overlap(this, e)) {
         const h0 = e.hp;
-        this.hits.add(e); e.hurt(Math.max(Mods.has('eclipse') ? 2 : 1, this.stage ? OVL_DMG[this.stage - 1] : 0) * World.player.dmgMult(), this, { kb: 120, shot: true });
+        this.hits.add(e); e.hurt((Math.max(Mods.has('eclipse') ? 2 : 1, this.stage ? OVL_DMG[this.stage - 1] : 0) + (this.bonus || 0)) * World.player.dmgMult(), this, { kb: 120, shot: true });
         // [MOD:overload] 3단계가 실제로 피해를 줬고 살아 있으면 기절
         if (this.stage === 3 && e.hp < h0 && e.hp > 0 && !e.down && !e.dead) { e.koT = OVL_STUN; sfx('warn'); }
         World.player.onHit(e, 'shot');
@@ -740,7 +1155,7 @@ class PlayerShot extends Entity {
 // 확산탄 (관통하지 않는 탄알)
 class PlayerPellet extends Entity {
   // o: { range: 확산탄 거리 비례 피해, dmg: 기본 피해, color, life } — 위성 소형 탄도 이 클래스를 쓴다 (아르제안 탑이 PlayerPellet 으로 알아본다)
-  constructor(x, y, dir, ang, o = {}) { super(x - 5, y - 5, 10, 10); this.vx = Math.cos(ang) * 900 * dir; this.vy = Math.sin(ang) * 900; this.life = o.life || .42; this.sx = x; this.sy = y; this.range = !!o.range; this.base = o.dmg || 1; this.color = o.color || '#ffd27a'; }
+  constructor(x, y, dir, ang, o = {}) { super(x - 5, y - 5, 10, 10); const sp = o.speed || 900; this.vx = Math.cos(ang) * sp * dir; this.vy = Math.sin(ang) * sp; this.life = o.life || .42; this.hits = o.pierce ? new Set() : null; this.bonus = o.bonus || null; this.sx = x; this.sy = y; this.range = !!o.range; this.base = o.dmg || 1; this.color = o.color || '#ffd27a'; }
   update(dt) {
     super.update(dt); this.x += this.vx * dt; this.y += this.vy * dt; this.life -= dt;
     if (this.life <= 0) this.dead = true;
@@ -749,7 +1164,11 @@ class PlayerPellet extends Entity {
     // [MOD:spread] 시작
     if (this.range && Mods.has('spread')) { const d = Math.hypot(this.cx - this.sx, this.cy - this.sy); mul = d <= SPREAD_NEAR ? SPREAD_NEAR_MUL : d > SPREAD_FAR ? SPREAD_FAR_MUL : 1; }
     // [MOD:spread] 끝
-    for (const e of World.ents) if (!this.dead && e.hittable && !e.dead && overlap(this, e)) { e.hurt(this.base * mul * World.player.dmgMult(), this, { kb: 90, shot: true }); World.player.onHit(e, 'pellet'); this.dead = true; Particles.burst(this.cx, this.cy, 5, { color: this.color, glow: true }); }
+    for (const e of World.ents) if (!this.dead && e.hittable && !e.dead && !(this.hits && this.hits.has(e)) && overlap(this, e)) {
+      const extra = this.bonus ? this.bonus.v : 0; if (extra) this.bonus.v = 0;
+      e.hurt((this.base * mul + extra) * World.player.dmgMult(), this, { kb: 90, shot: true }); World.player.onHit(e, 'pellet'); Particles.burst(this.cx, this.cy, 5, { color: this.color, glow: true });
+      if (this.hits) this.hits.add(e); else this.dead = true;
+    }
   }
   draw(c) { c.save(); c.shadowColor = this.color; c.shadowBlur = 10; c.fillStyle = this.color === '#ffd27a' ? '#fff3c4' : '#ffffff'; ell(c, this.cx, this.cy, 6, 3, Math.atan2(this.vy, this.vx)); c.fill(); c.restore(); }
 }
@@ -1184,13 +1603,13 @@ class Patrol extends Enemy {
   constructor(x, feetY, o = {}) { super(x - 20, feetY - 66, 40, 66, o.hp || (o.elite ? 12 : 5)); this.elite = !!o.elite; this.dir = -1; this.state = 'walk'; this.st = 0; this.speed = o.speed || (this.elite ? 95 : 80); this.atkT = 0; this.stun = 0; this.range = o.range || 220; this.home = x; this.aggro = o.aggro || 420; }
   update(dt) {
     super.update(dt);
-    const p = World.player;
+    const p = World.player, tg = World.aim();
     this.stun = Math.max(0, this.stun - dt);
     this.st += dt;
     if (this.stun > 0) { this.vx *= .9; }
     else if (this.state === 'walk') {
-      const d = p ? p.cx - this.cx : 0;
-      if (p && Math.abs(d) < this.aggro && Math.abs(p.cy - this.cy) < 140 && World.mode !== 'peace') {
+      const d = tg ? tg.cx - this.cx : 0;
+      if (tg && Math.abs(d) < this.aggro && Math.abs(tg.cy - this.cy) < 140 && World.mode !== 'peace') {
         this.dir = sign(d); this.vx = this.dir * this.speed * 1.4;
         if (Math.abs(d) < 70) { this.state = 'wind'; this.st = 0; this.vx = 0; sfx('warn'); }
       } else {
@@ -1226,7 +1645,7 @@ class Drone extends Enemy {
   constructor(x, y, o = {}) { super(x - 18, y - 12, 36, 24, o.hp || 3); this.baseY = y; this.home = x; this.fireT = rand(1.2, 2.2); this.heavy = true; this.range = o.range || 160; }
   update(dt) {
     super.update(dt);
-    const p = World.player;
+    const p = World.aim(); // 드론은 조준만 한다 (미끼가 있으면 미끼를 겨눈다)
     this.x = this.home - this.w / 2 + Math.sin(this.t * .8) * this.range;
     this.y = this.baseY - this.h / 2 + Math.sin(this.t * 2.2) * 14;
     if (p) this.face = p.cx > this.cx ? 1 : -1;

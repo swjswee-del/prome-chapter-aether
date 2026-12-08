@@ -3,6 +3,7 @@
 // 스토리 모드(World.mode === 'battle')의 헬테는 기존 그대로이고,
 // 보스 도전(World.mode === 'bossrush')에서만 헤르메스 모티프의 추가 기믹이 켜진다:
 //   윙슈즈 대시 연쇄 · 카두케우스(수면/둔화 파동) · 환영 분신(트릭스터) · 도둑질(대시 훔치기) · 두루마리 예고 · 20% 이하 격앙
+//   전령의 경주(깃발 3곳) · 두 뱀의 교차(초록 = 점프 / 보라 = 엎드리기)
 
 // ----- 헤르메스 모티프 그리기 헬퍼 (보스 도전 전용 오버레이) -----
 function heFeather(c, x, y, t, sz = 1) {
@@ -99,9 +100,9 @@ class HeSleepWave extends Entity {
 // 판정 = 그려진 띠(박스) 그대로. 틈(38) 이 엎드린 키(CROUCH_H=34) 보다 4px 크다. 피해는 칼바람(검기)과 같은 1.
 const HE_SKY = { gap: 38, tele: .9, speed: 520, w: 40, dmg: 1 };
 class HeSkyWave extends Entity {
-  constructor(boss, cx, dir, gy) {
-    const top = -240; // 화면 위쪽 끝 너머까지
-    super(cx - HE_SKY.w / 2, top, HE_SKY.w, gy - HE_SKY.gap - top);
+  constructor(boss, cx, dir, gy, o = {}) {
+    const top = o.top ?? -240, w = o.w ?? HE_SKY.w; // 기본: 화면 위쪽 끝 너머까지
+    super(cx - w / 2, top, w, gy - HE_SKY.gap - top);
     this.boss = boss; this.dir = dir; this.vx = dir * HE_SKY.speed; this.hit = false; this.z = 6;
   }
   update(dt) {
@@ -124,6 +125,48 @@ class HeSkyWave extends Entity {
     for (let i = 0; i < 16; i++) { const yy = by - 14 - ((i * 53 + t * 700) % 640); c.fillRect(x + 2 + (i * 7) % 14, yy, w - 4 - (i * 7) % 14, 2); } // 베는 줄
     c.fillStyle = '#f4fff8'; c.fillRect(x, by - 3, w, 3); // 틈 위쪽 가장자리 = 판정 아랫변
   }
+}
+
+// 쌍검 연격: 예고(wind) 뒤 돌진 베기 2번. lock = 베기 직전 방향이 고정되는 시간, mid = 2타 전 짧은 예고
+const HE_SLASH = { near: 220, wind: .72, lock: .26, speed: 1150, dur: .16, mid: .26, dmg: 2 };
+const HE_DASH = { speed: 1900, max: 2900 };           // 고속 대시 (연쇄 대시도 max 를 넘지 않는다)
+const HE_RUSH = { first: 5, multi: 4 };               // 블링크 연속 횟수: 50% 전환 직후 · 2페이즈 평상시
+// 대시 후 칼바람: 낮은 것(바닥)은 점프, 높은 것(바닥 38px 위로 긴 칼날)은 엎드리기. 둘 다 대시 무적으로도 통과
+const HE_WAVE = { first: .55, step: .6, speed: 520, top: 420, w: 28 };
+// 전령의 경주: set = 깃발 점등 예고, pace = 플레이어가 가야 할 거리를 이 속도로 걸었을 때 + slack 초 뒤에 헬테가 도착
+const HE_RACE = { heats: 3, set: .7, pace: 300, slack: .3, minT: 1.35, maxT: 4.5, run: 650, stun: 2.0, lose: .6, haste: 12 };
+// 두 뱀의 교차: cross 거리 안에서 높이가 뒤바뀐다. 판정 = 그려진 상자 그대로
+const HE_TWIN = { tele: .9, fast: 430, gap: .75, cross: 300, w: 36, top: 420 };
+
+// 대시 후의 높은 칼바람: 하늘 베기와 같은 틈(38px)을 가진 좁은 칼날 → 활공 · 점프로는 못 넘고 엎드리거나 대시
+class HeHighWave extends HeSkyWave {
+  constructor(boss, cx, dir, gy) { super(boss, cx, dir, gy, { top: gy - HE_WAVE.top, w: HE_WAVE.w }); }
+  draw(c) { drawHeHighBlade(c, this.x, this.y, this.w, this.h, this.dir, this.t); }
+}
+
+// 두 뱀의 교차 파동: 초록은 위에서 바닥으로 내려오고(점프), 보라는 바닥에서 위로 솟는다(엎드리기)
+function heTwinBox(green, u, gy) {
+  const s = u * u * (3 - 2 * u);
+  if (green) return { y: lerp(gy - 100, gy - 40, s), h: 40 };
+  const top = lerp(gy - 40, gy - HE_TWIN.top, s);
+  return { y: top, h: lerp(gy, gy - HE_SKY.gap, s) - top };
+}
+class HeTwinWave extends Entity {
+  constructor(boss, cx, dir, gy, green, speed) {
+    const b = heTwinBox(green, 0, gy);
+    super(cx - HE_TWIN.w / 2, b.y, HE_TWIN.w, b.h);
+    this.boss = boss; this.dir = dir; this.gy = gy; this.green = green; this.vx = dir * speed; this.x0 = this.x; this.hit = false; this.z = 6;
+  }
+  update(dt) {
+    super.update(dt); this.x += this.vx * dt;
+    const b = heTwinBox(this.green, clamp(Math.abs(this.x - this.x0) / HE_TWIN.cross, 0, 1), this.gy);
+    this.y = b.y; this.h = b.h;
+    const p = World.player;
+    if (p && !this.hit && overlap(this, p) && p.damage(1, this)) { this.hit = true; Particles.burst(p.cx, p.cy, 10, { color: this.green ? '#7dffa8' : '#c79bff', glow: true, max: 220 }); }
+    const a = this.boss.arena;
+    if (this.dir > 0 ? this.cx > a.x1 + 60 : this.cx < a.x0 - 60) this.dead = true;
+  }
+  draw(c) { drawHeSnakeWave(c, this.x, this.y, this.w, this.h, this.dir, this.t, this.green); }
 }
 
 // 대시 잔상: 색조를 입힌 그림을 자세별로 한 번만 만들어 두고 붙여 쓴다 (매 프레임 필터를 걸면 대시 중 수백 ms)
@@ -160,21 +203,26 @@ class Helte extends Enemy {
     this.enrage = false; this.slowCD = 0; this.stealCD = 6; this.stealT = 0; this.stole = false;
     this.figs = []; this.scrollFrom = null; this.legs = 3; this.legN = 0; this.side = 1;
     this.skyCD = 12; this.skySaid = false; this.sky = null; this.skyDir = 1; // 하늘 베기: 쿨다운은 update(dt) 의 dt 로만 줄어든다
+    this.rush = false; this.waves = []; this.ready = false;
+    this.race = null; this.raceCD = 10; this.hasteN = 0; this.hasteT = 0; this.raceSaid = false; this.twinSaid = false; this.twinGreen = true;
   }
   bubblePos() { return { x: this.cx, y: this.y - 30 }; }
   get arena() { const a = World.lv.arena; return a ? a : { x0: 60, x1: World.lv.w - 60 }; }
-  get sp() { return (this.phase2 ? 1.2 : 1) * (this.enrage ? 1.12 : 1); }
+  get sp() { return (this.phase2 ? 1.2 : 1) * (this.enrage ? 1.35 : 1) * (1 + .1 * this.hasteN); }
+  // 예고 시간: 빨라질수록 짧아지되 floor 아래로는 안 내려간다 (격앙은 더 낮은 floor)
+  wait(base, floor, rageFloor) { return Math.max(this.enrage ? rageFloor : floor, base / this.sp); }
 
   setState(s) { this.state = s; this.st = 0; this.hitDone = false; }
-  facePlayer() { const p = World.player; if (p) this.face = p.cx > this.cx ? 1 : -1; }
+  facePlayer() { const p = World.aim(); if (p) this.face = p.cx > this.cx ? 1 : -1; }
 
   // --- 다음 공격 고르기 (가중치 랜덤, 같은 공격 3연속 금지) ---
   pickAttack() {
+    if (this.rush) { this.rush = false; this.history.push('blinkRush'); if (this.history.length > 4) this.history.shift(); return 'blinkRush'; }
     const opts = [['slash', 4], ['dash', 3], ['blink', 3]];
     if (this.phase2) opts.push(['blink3', 2.5], ['dashWave', 2.5]);
     if (this.hard) {
       const p = World.player;
-      opts.push(['chain', this.phase2 ? 3 : 2.2], ['caduceus', 2.2], ['mirage', this.phase2 ? 2.6 : 2]);
+      opts.push(['chain', this.phase2 ? 3 : 2.2], ['caduceus', 2.2], ['mirage', this.phase2 ? 2.6 : 2], ['twin', this.phase2 ? 2.4 : 1.8]);
       if (this.stealCD <= 0 && this.stealT <= 0 && p && !(p.dashCD > 0)) opts.push(['steal', 2.5]);
     }
     const h = this.history;
@@ -182,6 +230,11 @@ class Helte extends Enemy {
       this.skyCD = this.phase2 ? rand(15, 19) : rand(22, 27);
       h.push('skySlash'); if (h.length > 4) h.shift();
       return 'skySlash';
+    }
+    if (this.hard && this.raceCD <= 0 && this.stealT <= 0 && this.hp <= this.maxHp * .9) { // 전령의 경주: 약 30초에 한 번
+      this.raceCD = rand(28, 36);
+      h.push('race'); if (h.length > 4) h.shift();
+      return 'race';
     }
     const banned = h.length >= 2 && h[h.length - 1] === h[h.length - 2] ? h[h.length - 1] : null;
     const pool = opts.filter(o => o[0] !== banned);
@@ -196,7 +249,9 @@ class Helte extends Enemy {
     if (name === 'slash') this.setState('approach');
     else if (name === 'dash' || name === 'dashWave') this.setState('dashOut');
     else if (name === 'blink') { this.blinkLeft = 1; this.setState('blinkOut'); this.scrollFrom = { x: this.cx, y: this.cy }; }
-    else if (name === 'blink3') { this.blinkLeft = 3; this.setState('blinkOut'); this.scrollFrom = { x: this.cx, y: this.cy }; }
+    else if (name === 'blink3' || name === 'blinkRush') { this.cur = 'blink3'; this.blinkLeft = name === 'blinkRush' ? HE_RUSH.first : HE_RUSH.multi; this.setState('blinkOut'); this.scrollFrom = { x: this.cx, y: this.cy }; }
+    else if (name === 'twin') this.setState('twinOut');
+    else if (name === 'race') { this.race = { heat: 0, target: -1, flags: this.raceFlags(), res: [null, null, null], t: 0, from: 0, T: 1, rise: 0 }; this.setState('raceOut'); }
     else if (name === 'chain') { this.legN = 0; this.legs = this.enrage ? 4 : 3; this.side = Math.random() < .5 ? -1 : 1; this.setState('chainOut'); }
     else if (name === 'caduceus') { this.waveLow = Math.random() < .5; this.setState('cadTele'); }
     else if (name === 'mirage') this.setState('mirageOut');
@@ -205,10 +260,10 @@ class Helte extends Enemy {
   }
   toGap() {
     this.setState('gap');
-    this.gapDur = (this.phase2 ? rand(.35, .6) : rand(.5, .9)) * (this.enrage ? .8 : 1);
+    this.gapDur = (this.phase2 ? rand(.35, .6) : rand(.5, .9)) * (this.enrage ? .55 : 1) * (this.hasteN ? .75 : 1);
     this.strafe = Math.random() < .5 ? -1 : 1;
   }
-  recover(d) { this.setState('recover'); this.recDur = d; this.glow = false; this.swing = undefined; this.dashing = false; this.running = false; this.tele = null; this.alpha = 1; }
+  recover(d) { this.setState('recover'); this.recDur = d * (this.enrage ? .7 : 1); this.glow = false; this.swing = undefined; this.dashing = false; this.running = false; this.ready = false; this.tele = null; this.alpha = 1; }
 
   // 앞쪽 공격 판정
   frontBox(w = 90, h = 60) { return { x: this.face > 0 ? this.cx : this.cx - w, y: this.feet - 70, w, h }; }
@@ -217,6 +272,8 @@ class Helte extends Enemy {
     if (!this.hitDone && p && overlap(box, p)) { if (p.damage(dmg, this)) { this.hitDone = true; return true; } }
     return false;
   }
+  // 빠르게 움직인 구간 전체를 판정 (프레임 사이로 빠져나가지 않게)
+  sweep(dx) { return { x: Math.min(this.x, this.x + dx), y: this.y, w: this.w + Math.abs(dx), h: this.h }; }
   // 순간이동
   teleport(cx, feetY) {
     const a = this.arena;
@@ -234,6 +291,12 @@ class Helte extends Enemy {
       for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; Particles.add({ x: this.cx, y: this.cy, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, life: .6, size: 5, color: '#7dffa8', glow: true }); }
       UI.bubble(this, '…제법이구나, 프로메.', 2.5);
       this.skyCD = Math.min(this.skyCD, rand(5, 9));
+      // 전환 직후 블링크 연속 습격: 비어 있는 상태면 바로, 공격 중이면 그 공격이 끝난 뒤
+      this.rush = true;
+      if (this.active && ['gap', 'approach', 'recover'].includes(this.state)) {
+        this.running = false; this.glow = false; this.swing = undefined; this.vx = 0; this.alpha = 1;
+        this.startAttack(this.pickAttack());
+      }
     }
     if (!this.lowHpSaid && this.hp <= this.maxHp * .15 && this.hp > 0) { this.lowHpSaid = true; UI.bubble(this, '(숨을 몰아쉬며) ...정말 안 봐줄 생각이구나.', 3); }
     if (this.hard) {
@@ -259,9 +322,9 @@ class Helte extends Enemy {
     this.hp = 0; this.down = true; this.active = false;
     this.recover(0); this.state = 'down';
     // 보스 도전 기믹 정리 (분신 · 파동 · 훔친 대시)
-    this.figs = []; this.tele = null; this.sky = null;
+    this.figs = []; this.tele = null; this.sky = null; this.waves = []; this.race = null; this.hasteN = 0; this.hasteT = 0; this.rush = false;
     if (this.stealT > 0) { const p = World.player; if (p) p.dashCD = 0; this.stealT = 0; }
-    for (const e of World.ents) if (e instanceof HeSleepWave || e instanceof HeSkyWave) e.dead = true;
+    for (const e of World.ents) if (e instanceof HeSleepWave || e instanceof HeSkyWave || e instanceof HeTwinWave) e.dead = true;
     this.flashT = .4; UI.flash('#ffffff', .6);
     World.shake(10, .4); World.hitstop = .3; sfx('boom');
     Particles.burst(this.cx, this.cy, 30, { color: '#7dffa8', glow: true, max: 360 });
@@ -269,13 +332,13 @@ class Helte extends Enemy {
 
   // ----- 환영 분신(미라지): 분신도 본체도 같은 동작 (달려서 베기) -----
   figStep(f, dt) {
-    const p = World.player, a = this.arena;
+    const p = World.player, a = this.arena, q = World.aim(), fast = this.enrage ? 1.35 : 1;
     f.t += dt;
     if (f.state === 'wait') {
-      if (this.st >= f.at) { f.state = 'run'; f.t = 0; f.face = p && p.cx > f.x ? 1 : -1; sfx('dash'); }
+      if (this.st >= f.at) { f.state = 'run'; f.t = 0; f.face = q && q.cx > f.x ? 1 : -1; sfx('dash'); }
     } else if (f.state === 'run') {
-      f.x = clamp(f.x + f.face * 1000 * dt, a.x0 + 20, a.x1 - 20);
-      if (f.t >= .24) { f.state = 'slash'; f.t = 0; f.hit = false; sfx('slash'); }
+      f.x = clamp(f.x + f.face * 1000 * fast * dt, a.x0 + 20, a.x1 - 20);
+      if (f.t >= .24 / fast) { f.state = 'slash'; f.t = 0; f.hit = false; sfx('slash'); }
     } else if (f.state === 'slash') {
       const box = { x: f.face > 0 ? f.x : f.x - 100, y: this.feet - 70, w: 100, h: 60 };
       if (!f.hit && f.t > .04 && f.t < .16 && p && overlap(box, p)) { if (p.damage(2, { cx: f.x })) f.hit = true; }
@@ -291,7 +354,8 @@ class Helte extends Enemy {
     const p = World.player, a = this.arena, sp = this.sp;
     this.invul = !this.active || this.down || this.alpha < .3;
     this.st += dt;
-    if (this.active && !this.down) this.skyCD = Math.max(0, this.skyCD - dt);
+    if (this.active && !this.down) { this.skyCD = Math.max(0, this.skyCD - dt); this.raceCD = Math.max(0, this.raceCD - dt); }
+    if (this.hasteT > 0 && !this.race) { this.hasteT -= dt; if (this.hasteT <= 0) { this.hasteT = 0; this.hasteN = 0; } }
     if (this.hard) {
       this.slowCD = Math.max(0, this.slowCD - dt); this.stealCD = Math.max(0, this.stealCD - dt);
       if (this.stealT > 0 && p) { this.stealT -= dt; p.dashCD = Math.max(p.dashCD, this.stealT); if (this.stealT <= 0) { this.stealT = 0; p.dashCD = 0; } }
@@ -324,28 +388,42 @@ class Helte extends Enemy {
           this.teleport(side > 0 ? a.x1 - 120 : a.x0 + 120, this.groundY); this.alpha = 1; this.toGap();
         }
         break;
-      // --- a) 쌍검 연격 ---
+      // --- a) 쌍검 연격: 거리를 두고 칼을 뒤로 빼는 예고 → 바닥 예고선 방향 고정 → 돌진 베기 2번 ---
       case 'approach': {
         this.facePlayer(); this.running = true;
-        const d = p ? Math.abs(p.cx - this.cx) : 0;
+        const q = World.aim(), d = q ? Math.abs(q.cx - this.cx) : 0;
         this.vx = this.face * 300 * sp;
-        if (d < 90 || this.st > 1.5) { this.running = false; this.vx = 0; this.setState('slashWind'); sfx('warn'); }
+        if (d < HE_SLASH.near || this.st > 1.5) { this.running = false; this.vx = 0; this.setState('slashWind'); this.slashN = 0; sfx('warn'); }
         break;
       }
-      case 'slashWind':
-        this.vx = 0; this.glow = true; this.swing = 0; this.facePlayer();
-        if (this.st >= Math.max(.4, .45 / sp)) { this.setState('slash'); this.slashN = 0; this.vx = this.face * 240; sfx('slash'); }
+      case 'slashWind': {
+        const dur = this.wait(HE_SLASH.wind, .6, .48), locked = this.st >= dur - HE_SLASH.lock;
+        this.vx = 0; this.glow = true; this.ready = true; this.swing = undefined;
+        if (!locked) this.facePlayer();
+        else if (!this.hitDone) { this.hitDone = true; sfx('beep'); }
+        this.tele = { type: 'slash', k: clamp(this.st / dur, 0, 1), locked, n: 0 };
+        if (this.st >= dur) this.lunge();
         break;
+      }
       case 'slash': {
-        const dur = .2 / sp;
+        const dur = HE_SLASH.dur;
         this.swing = clamp(this.st / (dur * .7), 0, 1);
-        this.vx *= .88;
-        if (this.st > dur * .2 && this.st < dur * .75) this.tryHit(this.frontBox(), 2);
-        if (this.st >= dur) {
-          this.slashN++;
-          if (this.slashN < 2) { this.st = 0; this.hitDone = false; this.vx = this.face * 240; sfx('slash3'); }
+        this.vx = this.face * HE_SLASH.speed;
+        if (this.st < dur) {
+          const dx = this.vx * dt, x = this.face > 0 ? this.cx - 20 : this.cx - 90 + dx;
+          this.tryHit({ x, y: this.feet - 70, w: 110 + Math.abs(dx), h: 60 }, HE_SLASH.dmg);
+        } else {
+          this.vx = 0; this.dashing = false; this.slashN++;
+          if (this.slashN < 2) { this.setState('slashMid'); this.facePlayer(); sfx('warn'); }
           else this.recover(.9);
         }
+        break;
+      }
+      case 'slashMid': { // 2타 예고: 다시 겨눈 방향이 바로 고정된다
+        const dur = this.wait(HE_SLASH.mid, .24, .2);
+        this.vx = 0; this.glow = true; this.ready = true; this.swing = undefined;
+        this.tele = { type: 'slash', k: clamp(this.st / dur, 0, 1), locked: true, n: 1 };
+        if (this.st >= dur) this.lunge();
         break;
       }
       // --- b) 고속 대시 ---
@@ -353,7 +431,7 @@ class Helte extends Enemy {
         this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
         if (this.st >= .18) {
           // 플레이어를 사이에 두도록 먼 쪽 끝으로 이동
-          const toRight = p ? p.cx < (a.x0 + a.x1) / 2 : true;
+          const q = World.aim(), toRight = q ? q.cx < (a.x0 + a.x1) / 2 : true;
           this.teleport(toRight ? a.x1 - 30 : a.x0 + 30, this.groundY);
           this.dashDir = toRight ? -1 : 1; this.face = this.dashDir; this.alpha = 1;
           this.setState('dashTele'); sfx('warn');
@@ -362,44 +440,49 @@ class Helte extends Enemy {
         break;
       case 'dashTele':
         this.vx = 0; this.glow = true; this.face = this.dashDir;
-        if (this.st >= Math.max(.45, .6 / sp)) { this.tele = null; this.setState('dash'); this.dashing = true; sfx('dash'); }
+        if (this.st >= this.wait(.6, .45, .36)) { this.tele = null; this.setState('dash'); this.dashing = true; sfx('dash'); }
         break;
       case 'dash':
         grav = false; this.vy = 0; this.y = this.groundY - this.h;
-        this.vx = this.dashDir * 1400 * sp;
-        this.tryHit(this, 2);
+        this.vx = this.dashDir * Math.min(HE_DASH.max, HE_DASH.speed * sp);
+        this.tryHit(this.sweep(this.vx * dt), 2);
         if (Math.random() < .9) Particles.add({ x: this.cx - this.dashDir * 20, y: this.feet - rand(10, 60), vx: -this.dashDir * 80, life: .3, size: 4, color: 'rgba(125,255,168,.8)' });
         if ((this.dashDir > 0 && this.x + this.w >= a.x1 - 10) || (this.dashDir < 0 && this.x <= a.x0 + 10)) {
           this.x = this.dashDir > 0 ? a.x1 - 10 - this.w : a.x0 + 10;
           this.vx = 0; this.dashing = false; this.glow = false;
-          if (this.cur === 'dashWave') { this.setState('wave'); this.waveN = 0; this.facePlayer(); }
+          if (this.cur === 'dashWave') { this.setState('wave'); this.waveN = 0; this.waves = []; this.facePlayer(); sfx('warn'); }
           else this.recover(1.1);
         }
         break;
-      // --- d) 칼바람 (대시 후 검기 2발) ---
-      case 'wave':
-        this.vx = 0; this.facePlayer(); this.glow = true;
-        this.swing = clamp((this.st % .35) / .2, 0, 1);
-        if (this.st >= .3 + this.waveN * .35 && this.waveN < 2) {
-          const low = (this.waveN + (this.waveHigh ? 1 : 0)) % 2 === 0;
-          const y = low ? this.groundY - 24 : this.groundY - 80;
-          World.add(new Bullet(this.cx + this.face * 30, y, this.face * 520, 0, { color: '#7dffa8', r: 12, dmg: 1, life: 3, draw: drawWave }));
+      // --- d) 칼바람 (대시 후 검기 2발): 낮은 것 = 점프, 높은 것 = 엎드리기. 활공만으로는 높은 칼날에 걸린다 ---
+      case 'wave': {
+        this.vx = 0; this.glow = true;
+        if (this.waveN === 0) this.facePlayer();
+        this.swing = this.st < HE_WAVE.first ? 0 : clamp(((this.st - HE_WAVE.first) % HE_WAVE.step) / .2, 0, 1);
+        const lows = [!this.waveHigh, !!this.waveHigh]; // 순서: true = 낮은 칼바람
+        this.tele = this.waveN < 2 ? { type: 'waves', lows, n: this.waveN } : null;
+        if (this.waveN < 2 && this.st >= HE_WAVE.first + this.waveN * HE_WAVE.step) {
+          const x = this.cx + this.face * 30;
+          this.waves.push(World.add(lows[this.waveN]
+            ? new Bullet(x, this.groundY - 24, this.face * HE_WAVE.speed, 0, { color: '#7dffa8', r: 12, dmg: 1, life: 3.2, draw: drawWave })
+            : new HeHighWave(this, x, this.face, this.groundY)));
           sfx('slash3'); this.waveN++;
         }
-        if (this.waveN >= 2 && this.st >= 1.1) { this.waveHigh = !this.waveHigh; this.recover(1.0); }
+        if (this.waveN >= 2 && this.passed(this.waves, this.face)) { this.waveHigh = !this.waveHigh; this.waves = []; this.recover(.9); }
         break;
+      }
       // --- c) 블링크 습격 / 3연속 ---
       case 'blinkOut':
         this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
-        if (this.st >= .18) { this.setState('blinkMark'); this.markX = p ? p.cx : this.cx; sfx('warn'); }
+        if (this.st >= .18) { this.setState('blinkMark'); const q = World.aim(); this.markX = q ? q.cx : this.cx; sfx('warn'); }
         break;
       case 'blinkMark': {
         this.alpha = 0; this.vx = 0;
-        const tel = (this.blinkLeft > 1 || this.cur === 'blink3') ? .45 : .55;
-        if (p && this.st < tel * .4) this.markX = lerp(this.markX, p.cx, .2); // 앞부분만 추적, 이후 고정
+        const tel = (this.blinkLeft > 1 || this.cur === 'blink3') ? .45 : .55, q = World.aim(), dur = this.wait(tel, .4, .32);
+        if (q && this.st < tel * .4) this.markX = lerp(this.markX, q.cx, .2); // 앞부분만 추적, 이후 고정
         this.markX = clamp(this.markX, a.x0 + 20, a.x1 - 20);
-        this.tele = { type: 'mark', x: this.markX, y: this.groundY, scroll: this.hard ? { from: this.scrollFrom || { x: this.markX, y: this.groundY - 200 }, k: clamp(this.st / Math.max(.4, tel / sp), 0, 1) } : null };
-        if (this.st >= Math.max(.4, tel / sp)) {
+        this.tele = { type: 'mark', x: this.markX, y: this.groundY, scroll: this.hard ? { from: this.scrollFrom || { x: this.markX, y: this.groundY - 200 }, k: clamp(this.st / dur, 0, 1) } : null, left: this.cur === 'blink3' ? this.blinkLeft : 0 };
+        if (this.st >= dur) {
           this.tele = null;
           this.teleport(this.markX, this.groundY - 260); this.alpha = 1;
           this.setState('blinkDrop'); this.vy = 0;
@@ -427,24 +510,24 @@ class Helte extends Enemy {
         }
         break;
       case 'blinkGap':
-        this.vx = 0; if (this.st >= .25) this.setState('blinkOut');
+        this.vx = 0; if (this.st >= (this.enrage ? .12 : .25)) this.setState('blinkOut');
         break;
       // --- e) [보스 도전] 윙슈즈 대시 연쇄: 플레이어 양옆을 오가며 3~4번 가로지른다 ---
       case 'chainOut':
         this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
-        if (this.st >= .18) this.chainSetup();
+        if (this.st >= (this.enrage ? .14 : .18)) this.chainSetup();
         break;
       case 'chainTele':
         this.vx = 0; this.glow = true; this.face = this.dashDir;
-        if (this.st >= Math.max(.45, (this.legN === 0 ? .6 : .5) / sp)) { this.tele = null; this.setState('chainDash'); this.dashing = true; sfx('dash'); }
+        if (this.st >= this.wait(this.legN === 0 ? .6 : .5, .45, .33)) { this.tele = null; this.setState('chainDash'); this.dashing = true; sfx('dash'); }
         break;
       case 'chainDash': {
         grav = false; this.vy = 0; this.y = this.groundY - this.h;
-        this.vx = this.dashDir * 1500 * sp; this.x += this.vx * dt;
-        this.tryHit(this, 2);
+        this.vx = this.dashDir * Math.min(HE_DASH.max, 1500 * sp);
+        this.tryHit(this.sweep(this.vx * dt), 2); this.x += this.vx * dt;
         if (Math.random() < .9) Particles.add({ x: this.cx - this.dashDir * 20, y: this.feet - rand(10, 60), vx: -this.dashDir * 80, life: .3, size: 4, color: 'rgba(125,255,168,.8)' });
-        const passed = this.dashDir > 0 ? this.cx >= this.endX : this.cx <= this.endX;
-        if (passed) {
+        const done = this.dashDir > 0 ? this.cx >= this.endX : this.cx <= this.endX;
+        if (done) {
           this.vx = 0; this.dashing = false; this.legN++;
           if (this.legN < this.legs) { this.side = -this.side; this.alpha = 0; this.setState('chainOut'); this.st = .1; }
           else { this.glow = false; this.recover(1.0); }
@@ -455,16 +538,16 @@ class Helte extends Enemy {
       case 'cadTele':
         this.vx = 0; this.facePlayer(); this.glow = true; this.swing = undefined;
         this.tele = { type: 'cad', y: this.groundY - 24 };
-        if (this.st >= Math.max(.5, .65 / sp)) { this.tele = null; this.setState('cadFire'); this.waveN = 0; sfx('quake'); }
+        if (this.st >= this.wait(.65, .5, .42)) { this.tele = null; this.setState('cadFire'); this.waveN = 0; sfx('quake'); }
         break;
       case 'cadFire':
         this.vx = 0; this.facePlayer(); this.glow = true;
-        if (this.st >= .1 + this.waveN * .6 && this.waveN < 2) {
+        if (this.st >= .1 + this.waveN * (this.enrage ? .48 : .6) && this.waveN < 2) {
           const low = (this.waveN % 2 === 0) === this.waveLow, y = low ? this.groundY - 22 : this.groundY - 84;
           World.add(new HeSleepWave(this, this.cx + this.face * 34, y, this.face, 400 * sp));
           sfx('beep'); this.waveN++;
         }
-        if (this.waveN >= 2 && this.st >= 1.35) this.recover(.85);
+        if (this.waveN >= 2 && this.st >= (this.enrage ? 1.0 : 1.35)) this.recover(.85);
         break;
       // --- g) [보스 도전] 환영 분신: 3명이 시차를 두고 달려와 벤다 (깃털이 달린 쪽이 본체) ---
       case 'mirageOut':
@@ -473,8 +556,8 @@ class Helte extends Enemy {
         break;
       case 'mirageTele':
         this.vx = 0; this.facePlayer();
-        for (const f of this.figs) if (!f.real) f.face = p && p.cx > f.x ? 1 : -1;
-        if (this.st >= .75) { this.setState('mirageStrike'); sfx('warn'); }
+        for (const f of this.figs) if (!f.real) { const q = World.aim(); f.face = q && q.cx > f.x ? 1 : -1; }
+        if (this.st >= (this.enrage ? .55 : .75)) { this.setState('mirageStrike'); sfx('warn'); }
         break;
       case 'mirageStrike': {
         grav = false; this.vy = 0; this.y = this.groundY - this.h; this.vx = 0;
@@ -491,15 +574,15 @@ class Helte extends Enemy {
       // --- h) [보스 도전] 도둑질: 뒤로 돌아가 낚아채 대시를 훔친다 ---
       case 'stealOut':
         this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
-        if (this.st >= .18) { this.setState('stealMark'); this.markX = clamp(p ? p.cx - p.face * 150 : this.cx, a.x0 + 30, a.x1 - 30); sfx('warn'); this.scrollFrom = { x: this.cx, y: this.cy }; }
+        if (this.st >= .18) { this.setState('stealMark'); const q = World.aim(); this.markX = clamp(q ? q.cx - (q.face || 1) * 150 : this.cx, a.x0 + 30, a.x1 - 30); sfx('warn'); this.scrollFrom = { x: this.cx, y: this.cy }; }
         break;
       case 'stealMark': {
         this.alpha = 0; this.vx = 0;
-        const tel = Math.max(.5, .6 / sp);
+        const tel = this.wait(.6, .5, .4);
         this.tele = { type: 'mark', steal: true, x: this.markX, y: this.groundY, scroll: { from: this.scrollFrom || { x: this.markX, y: this.groundY - 200 }, k: clamp(this.st / tel, 0, 1) } };
         if (this.st >= tel) {
           this.tele = null; this.teleport(this.markX, this.groundY); this.alpha = 1;
-          if (p) this.face = p.cx > this.cx ? 1 : -1;
+          this.facePlayer();
           this.setState('stealSwipe'); this.swing = 0; this.stole = false;
         }
         break;
@@ -542,6 +625,51 @@ class Helte extends Enemy {
         if (this.st < .4) this.swing = clamp(this.st / .12, 0, 1); else { this.swing = undefined; this.glow = false; }
         if (this.sky && this.sky.dead || this.st > 5) { this.sky = null; this.recover(.7); }
         break;
+      // --- j) [보스 도전] 두 뱀의 교차: 먼 쪽 끝에서 두 갈래를 쏜다. 높이는 도중에 뒤바뀌고 색이 대처를 알려 준다 (초록 점프 · 보라 엎드리기) ---
+      case 'twinOut':
+        this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
+        if (this.st >= .18) {
+          const q = World.aim(), right = q ? q.cx < (a.x0 + a.x1) / 2 : true;
+          this.teleport(right ? a.x1 - 90 : a.x0 + 90, this.groundY); this.alpha = 1; this.face = right ? -1 : 1;
+          this.twinGreen = Math.random() < .5; this.tele = { type: 'twin', dir: this.face }; this.setState('twinTele'); sfx('warn');
+          if (!this.twinSaid && p) { this.twinSaid = true; UI.bubble(p, '높이에 속지 마! 초록은 점프, 보라는 엎드려!', 2.4); }
+        }
+        break;
+      case 'twinTele':
+        this.vx = 0; this.glow = true; this.swing = undefined;
+        if (this.st >= this.wait(HE_TWIN.tele, .8, .65)) { // 첫 파동은 빠르게, 둘째는 약 0.75초 뒤에 닿게
+          const q = World.aim(), x = this.cx + this.face * 34, d = Math.max(250, Math.abs((q ? q.cx : x) - x));
+          const slow = clamp(d / (d / HE_TWIN.fast + HE_TWIN.gap), 180, 330);
+          this.tele = null; this.setState('twinFire'); sfx('quake');
+          this.waves = [this.twinGreen, !this.twinGreen].map((green, i) => World.add(new HeTwinWave(this, x, this.face, this.groundY, green, i ? slow : HE_TWIN.fast)));
+        }
+        break;
+      case 'twinFire':
+        this.vx = 0; this.glow = this.st < .4;
+        if (this.passed(this.waves, this.face) || this.st > 7) { this.waves = []; this.recover(.8); }
+        break;
+      // --- k) [보스 도전] 전령의 경주: 깃발 3곳. 불 켜진 깃발에 헬테보다 먼저 닿으면 딜 창, 늦으면 헬테가 빨라진다 ---
+      case 'raceOut':
+        this.vx = 0; this.alpha = Math.max(0, 1 - this.st * 6);
+        if (this.st >= .18) {
+          this.alpha = 1; this.raceHeat();
+          if (!this.raceSaid) { this.raceSaid = true; UI.bubble(this, '전령의 경주다! 깃발에 먼저 닿아 봐!', 2.4); }
+        }
+        break;
+      case 'raceSet': case 'raceRun': {
+        const rc = this.race, fx = rc.flags[rc.target], dir = fx > rc.from ? 1 : -1;
+        rc.t += dt; rc.rise += dt; this.vx = 0; this.face = dir;
+        if (p && overlap({ x: fx - 26, y: this.groundY - 120, w: 52, h: 120 }, p)) { this.raceWon(); break; }
+        if (this.state === 'raceSet') { if (this.st >= HE_RACE.set) { this.setState('raceRun'); this.running = true; this.dashing = true; sfx('dash'); } break; }
+        const k = clamp((rc.t - HE_RACE.set) / (rc.T - HE_RACE.set), 0, 1);
+        this.x = lerp(rc.from, fx - dir * 20, k) - this.w / 2;
+        if (k >= 1) this.raceLost();
+        break;
+      }
+      case 'raceWin': case 'raceLose':
+        this.vx = 0; this.race.rise += dt;
+        if (this.st >= (this.state === 'raceWin' ? HE_RACE.stun : HE_RACE.lose)) this.raceNext();
+        break;
       case 'recover':
         this.vx *= .85; this.glow = false; this.swing = undefined; this.alpha = 1;
         if (this.st >= this.recDur) { this.hitsOutside = 0; this.toGap(); }
@@ -555,9 +683,45 @@ class Helte extends Enemy {
     }
   }
 
+  // 돌진 베기 한 번 시작
+  lunge() { this.tele = null; this.ready = false; this.setState('slash'); this.dashing = true; this.swing = 0; this.vx = this.face * HE_SLASH.speed; sfx(this.slashN ? 'slash3' : 'slash'); sfx('dash'); }
+  // 쏜 파동이 모두 사라졌거나 플레이어를 지나쳤는가
+  passed(list, dir) { const p = World.player; return list.every(w => w.dead || (p && (w.cx - p.cx) * dir > 70)); }
+
+  // ----- 전령의 경주 -----
+  raceFlags() { const a = this.arena; return [a.x0 + 130, (a.x0 + a.x1) / 2, a.x1 - 130]; }
+  raceHeat() {
+    const rc = this.race, a = this.arena, q = World.aim(), px = q ? q.cx : this.cx;
+    const far = [0, 1, 2].filter(i => i !== rc.target && Math.abs(rc.flags[i] - px) >= 350);
+    rc.target = far.length ? far[Math.floor(rand(0, far.length))] : [0, 1, 2].reduce((m, i) => Math.abs(rc.flags[i] - px) > Math.abs(rc.flags[m] - px) ? i : m, 0);
+    const fx = rc.flags[rc.target], side = a.x1 - fx > fx - a.x0 ? 1 : -1;
+    rc.from = clamp(fx + side * HE_RACE.run, a.x0 + 30, a.x1 - 30);
+    rc.t = 0; rc.T = clamp(Math.abs(fx - px) / HE_RACE.pace + HE_RACE.slack, HE_RACE.minT, HE_RACE.maxT) * (this.enrage ? .92 : 1);
+    this.teleport(rc.from, this.groundY); this.face = fx > rc.from ? 1 : -1; this.running = false; this.dashing = false; this.glow = true; this.swing = undefined;
+    this.setState('raceSet'); sfx('warn');
+  }
+  raceWon() {
+    const rc = this.race, fx = rc.flags[rc.target], side = rc.from > fx ? 1 : -1;
+    rc.res[rc.target] = 'p'; this.running = false; this.dashing = false; this.glow = false;
+    this.teleport(fx + side * 80, this.groundY); this.face = -side; this.setState('raceWin');
+    sfx('pickup'); World.shake(4, .2); UI.bubble(this, '앗, 졌다…!', 1.4);
+    Particles.burst(fx, this.groundY - 90, 20, { color: '#ff7aa8', glow: true, max: 280 });
+  }
+  raceLost() {
+    const rc = this.race, fx = rc.flags[rc.target];
+    rc.res[rc.target] = 'b'; this.running = false; this.dashing = false; this.setState('raceLose');
+    this.hasteN = Math.min(3, this.hasteN + 1); this.hasteT = HE_RACE.haste;
+    sfx('alarm'); UI.flash('#9dffb8', .25); UI.bubble(this, '늦었어! 바람은 내 편이야!', 1.4);
+    Particles.burst(fx, this.groundY - 90, 20, { color: '#7dffa8', glow: true, max: 280 });
+  }
+  raceNext() {
+    if (++this.race.heat < HE_RACE.heats) { this.raceHeat(); return; }
+    this.race = null; this.recover(.4);
+  }
+
   // 대시 연쇄 한 번의 출발/도착 위치 (플레이어 양옆 300px, 도착은 반대편 300px)
   chainSetup() {
-    const p = World.player, a = this.arena, px = p ? p.cx : this.cx;
+    const p = World.aim(), a = this.arena, px = p ? p.cx : this.cx;
     let sx = clamp(px + this.side * 300, a.x0 + 40, a.x1 - 40), ex = clamp(px - this.side * 300, a.x0 + 40, a.x1 - 40);
     if (Math.abs(ex - sx) < 260) { sx = clamp(px + this.side * 300, a.x0 + 40, a.x1 - 40); ex = sx - this.side * 560; ex = clamp(ex, a.x0 + 40, a.x1 - 40); if (Math.abs(ex - sx) < 260) { this.side = -this.side; sx = clamp(px + this.side * 300, a.x0 + 40, a.x1 - 40); ex = clamp(px - this.side * 300, a.x0 + 40, a.x1 - 40); } }
     this.teleport(sx, this.groundY); this.alpha = 1;
@@ -567,12 +731,12 @@ class Helte extends Enemy {
   }
   // 환영 분신 배치: 본체 1 + 분신 2, 각자 다른 시차로 달려든다
   mirageSetup() {
-    const p = World.player, a = this.arena, px = p ? p.cx : this.cx;
+    const p = World.aim(), a = this.arena, px = p ? p.cx : this.cx;
     const xs = [px - 260, px + 260, px + (Math.random() < .5 ? -1 : 1) * 520].map(x => clamp(x, a.x0 + 40, a.x1 - 40));
     // 겹치는 위치는 밀어낸다
     for (let i = 1; i < 3; i++) for (let j = 0; j < i; j++) if (Math.abs(xs[i] - xs[j]) < 110) xs[i] = clamp(xs[j] + (xs[j] < (a.x0 + a.x1) / 2 ? 140 : -140), a.x0 + 40, a.x1 - 40);
     const order = [0, 1, 2].sort(() => Math.random() - .5), realIdx = Math.floor(rand(0, 3));
-    this.figs = xs.map((x, i) => ({ x, face: x < px ? 1 : -1, at: order[i] * .3, state: 'wait', t: 0, real: i === realIdx, hit: false }));
+    this.figs = xs.map((x, i) => ({ x, face: x < px ? 1 : -1, at: order[i] * (this.enrage ? .22 : .3), state: 'wait', t: 0, real: i === realIdx, hit: false }));
     const rf = this.figs[realIdx];
     this.teleport(rf.x, this.groundY); this.alpha = 1; this.face = rf.face;
     for (const f of this.figs) if (!f.real) Particles.burst(f.x, this.feet - 40, 10, { color: '#f4fff8', glow: true, max: 180 });
@@ -583,6 +747,10 @@ class Helte extends Enemy {
     const hard = this.hard, t = this.t, gy = this.groundY;
     // 텔레그래프
     const tl = this.tele;
+    if (this.race) drawHeRace(c, this);
+    if (tl && tl.type === 'slash') drawHeSlashTele(c, this.cx, gy, this.face, tl, t, this.arena);
+    if (tl && tl.type === 'waves') drawHeWaveTele(c, this.cx + this.face * 40, this.face > 0 ? this.arena.x1 : this.arena.x0, gy, this.face, tl, t);
+    if (tl && tl.type === 'twin') drawHeTwinTele(c, this.cx + this.face * 34, gy, this.face, this.twinGreen, clamp(this.st / HE_TWIN.tele, 0, 1), t, this.arena);
     if (tl && tl.type === 'line') {
       const k = .5 + Math.sin(this.t * 30) * .3;
       c.save(); c.strokeStyle = `rgba(125,255,168,${k})`; c.lineWidth = 4; c.shadowColor = '#7dffa8'; c.shadowBlur = 14;
@@ -604,6 +772,7 @@ class Helte extends Enemy {
       ell(c, tl.x, tl.y - 2, 60, 10); c.stroke();
       if (!tl.steal) { c.beginPath(); c.moveTo(tl.x, tl.y - 210); c.lineTo(tl.x, tl.y - 20); c.setLineDash([8, 8]); c.stroke(); }
       c.restore();
+      if (tl.left) heLabel(c, '남은 습격 ' + tl.left, tl.x, tl.y - 100, '#c8ffd9', 15);
       if (tl.scroll) { // 두루마리가 먼저 날아가 습격 지점을 알린다
         const s = tl.scroll, kk = easeOut(s.k), tx = tl.x, ty = tl.steal ? tl.y - 70 : tl.y - 210;
         const sx = lerp(s.from.x, tx, kk), sy = lerp(s.from.y, ty, kk) - Math.sin(kk * Math.PI) * 60;
@@ -662,17 +831,20 @@ class Helte extends Enemy {
       c.restore();
     }
     if (this.alpha > .05) drawShadow(c, this.cx, this.groundY, 20);
-    const st = { t: this.t, run: this.running, dash: this.dashing, glow: this.glow, swing: this.swing, alpha: this.alpha, flash: this.flashT > 0, down: this.down };
+    const st = { t: this.t, run: this.running, dash: this.dashing, glow: this.glow, swing: this.swing, ready: this.ready, alpha: this.alpha, flash: this.flashT > 0, down: this.down };
     if (this.down) {
       c.save(); c.translate(this.cx, this.feet); c.rotate(-.22 * this.face);
       drawHelte(c, 0, 10, this.face, st); c.restore();
     } else drawHelte(c, this.cx, this.feet, this.face, st);
+    if (this.state === 'slash') drawHeSlashArc(c, this.cx, this.feet, this.face, clamp(this.st / HE_SLASH.dur, 0, 1), this.slashN);
+    if (this.state === 'raceWin') drawHeDaze(c, this.cx, this.y - 14, t, 1 - this.st / HE_RACE.stun);
+    if (this.hasteN && !this.down && this.alpha > .5) drawHeHaste(c, this.cx, this.feet, this.face, t, this.hasteN);
     // 보스 도전: 헤르메스 장비 (날개 모자 · 날개 신발 · 카두케우스) + 상태 표시
     if (hard && !this.down && this.alpha > .05) {
       c.save(); c.globalAlpha = this.alpha;
       drawHermesGear(c, this.cx, this.feet, this.face, t, this.running || this.dashing);
-      const casting = this.state === 'cadTele' || this.state === 'cadFire';
-      if (casting) drawCaduceus(c, this.cx + this.face * 30, this.feet - 4, 84, t, this.state === 'cadFire' ? .5 : Math.min(1, this.st / .6));
+      const casting = this.state === 'cadTele' || this.state === 'cadFire' || this.state === 'twinTele' || this.state === 'twinFire';
+      if (casting) drawCaduceus(c, this.cx + this.face * 30, this.feet - 4, 84, t, this.state === 'cadFire' || this.state === 'twinFire' ? .5 : Math.min(1, this.st / .6));
       else { c.save(); c.translate(this.cx, this.feet - 30); c.rotate(this.face * -.9); drawCaduceus(c, -this.face * 10, 0, 56, t, 0); c.restore(); } // 등에 멘 지팡이
       if (this.state === 'mirageTele' || this.state === 'mirageStrike') { const rf = this.figs.find(f => f.real); if (rf && rf.state !== 'done') heFeather(c, this.cx, this.feet - 112, t); }
       c.restore();
