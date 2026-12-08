@@ -171,9 +171,10 @@ SCRIPTS.B1 = async () => {
   lock(false); UI.hint = [['D', '점프'], ['D 꾹', '활공']];
   UI.quest = { text: '활공으로 비행선 패스키 얻기' };
   await until(() => G.flags.passkey);
-  UI.quest = null;
+  // 패스키를 잡는 순간 받침 블록 위에 멈춰 선다 (활공 중에 얻어도 지나치거나 구덩이로 떨어지지 않게)
+  UI.quest = null; lock(true);
+  { const p = P(); p.x = 800 - p.w / 2; p.y = 340 - p.h; p.vx = p.vy = 0; p.dashT = 0; p.knock = 0; p.glide = false; p.glideArmed = false; }
   await wait(.6);
-  lock(true);
   await say('prome', '이제 돌아가자.');
   await say('teus', '돌아갈 때도 우산을 펼쳐서 지나가 봐!');
   UI.quest = { text: '회의장으로 돌아가기' };
