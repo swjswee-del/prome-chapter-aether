@@ -60,7 +60,6 @@ class Entity {
 // 엎드리기: 지상에서 ↓ 를 누르고 있으면 몸이 낮아진다 (낮은 높이의 틈을 지나는 공격을 피한다)
 const PLAYER_H = 62, CROUCH_H = 34;
 const PLAYER_MAX_HP = 15;   // 프로메 최대 체력 (기존 10 → 15, QA 결과 반영)
-const BOSS_DMG_MULT = 1.5;  // 보스전(battle · bossrush)에서 프로메가 주는 피해 배율 (기존 1.0)
 
 // ===== 공격(red) 모듈 확장 상수 — 각 블록은 `[MOD:id] 시작 ~ 끝` 주석으로 코드와 짝을 이룬다 =====
 // [MOD:brand] 시작
@@ -130,7 +129,7 @@ class Player extends Entity {
     this.y = r.y; this.h = PLAYER_H; this.crouch = false;
   }
   get canDouble() { return !!(G.flags && G.flags.boots) || World.mode === 'bossrush'; } // 부츠 업그레이드(훈련장) 이후 상시
-  dmgMult() { return (World.mode === 'battle' || World.mode === 'bossrush' ? BOSS_DMG_MULT : 1) * (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
+  dmgMult() { return (this.boostT > 0 ? 2 : 1) * (1 + .12 * (this.surge || 0)) * (Mods.has('moonwake') && this.hp <= this.maxHp / 2 && World.mode !== 'tutorial' ? 1.2 : 1); }
   cdMult() { return Mods.has('gaze') ? .6 : 1; }
   heal(n, col = '#6dff9a') { if (this.hp >= this.maxHp) return; this.hp = Math.min(this.maxHp, this.hp + n); sfx('pickup'); for (let i = 0; i < 10; i++) Particles.add({ x: this.cx + rand(-14, 14), y: this.cy + rand(-20, 20), vy: -rand(40, 100), life: .7, size: 4, color: col, glow: true }); }
   // 공격 적중 시 모듈 효과
