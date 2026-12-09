@@ -134,14 +134,16 @@ const NPCART = (function () {
     c.beginPath(); c.arc(x, y, r * .3, 0, Math.PI * 2); c.fillStyle = '#2b3858'; c.fill(); stroke(c);
   }
 
-  // 시계 문자판 후광 (x, y = 중심, r = 바깥 반지름): 눈금 12개가 천천히 돈다
+  // 황동 톱니 후광 (x, y = 중심, r = 바깥 반지름): 큰 톱니 고리가 천천히 돌고 작은 톱니가 맞물린다
   function clockHalo(c, x, y, r, t) {
     c.save(); c.translate(x, y);
-    c.beginPath(); c.arc(0, 0, r - 5.5, 0, Math.PI * 2); c.fillStyle = 'rgba(120,150,255,.28)'; c.fill();
-    cel(c, () => { c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.moveTo(r - 5.5, 0); c.arc(0, 0, r - 5.5, 0, Math.PI * 2, true); }, GOLD, GOLDS, -1.4, -1.8);
+    c.beginPath(); c.arc(0, 0, r - 6, 0, Math.PI * 2); c.fillStyle = 'rgba(70,48,28,.38)'; c.fill();
+    const n = 18, rot = t * .12;
+    cel(c, () => { c.beginPath(); for (let i = 0; i < n * 2; i++) { const a = rot + i * Math.PI / n, q = i % 2 ? r - 1.6 : r + 2; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.closePath(); c.moveTo(r - 6, 0); c.arc(0, 0, r - 6, 0, Math.PI * 2, true); }, GOLD, GOLDS, -1.4, -1.8);
     c.strokeStyle = OUT; c.lineCap = 'round';
-    for (let i = 0; i < 12; i++) { const a = t * .12 + i * Math.PI / 6; c.lineWidth = i % 3 ? 1 : 1.8; c.beginPath(); c.moveTo(Math.cos(a) * (r - 4.4), Math.sin(a) * (r - 4.4)); c.lineTo(Math.cos(a) * (r - 1.2), Math.sin(a) * (r - 1.2)); c.stroke(); }
-    for (const [px, py] of [[0, -r - 2], [-r - 2, 0], [r + 2, 0]]) { star4(c, px, py, 3.8, 1.5); c.fillStyle = GOLD; c.fill(); stroke(c); }
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; c.lineWidth = i % 3 ? 1 : 1.8; c.beginPath(); c.moveTo(Math.cos(a) * (r - 6), Math.sin(a) * (r - 6)); c.lineTo(Math.cos(a) * (r - 9.4), Math.sin(a) * (r - 9.4)); c.stroke(); }
+    gear(c, r * .74, -r * .74, 5.4, 8, -rot * 2.6, '#c9a24b', '#8a6a2a');
+    gear(c, -r * .8, r * .5, 4.2, 7, -rot * 3, '#b8863a', '#7a5a24');
     c.restore();
   }
 
@@ -169,7 +171,7 @@ const NPCART = (function () {
   function drawEon(c, o, t) {
     const br = Math.sin(t * 2) * .7, sway = Math.sin(t * 1.4), flap = Math.sin(t * 3.1);
     const top = -37 - br * .5, hy = top - 15;
-    const ROBE = '#3b3f94', ROBES = '#262964', IVORY = '#f4f1e8', IVORYS = '#c8c8de', NAVY = '#22305a', GOLD = '#e9c46a';
+    const ROBE = '#3a4468', ROBES = '#232a46', IVORY = '#f4f1e8', IVORYS = '#c8c8de', NAVY = '#22305a', GOLD = '#e9c46a';
     // 크로노스: 머리 뒤의 시계 문자판 후광 (시간의 왕)
     clockHalo(c, -1, hy - 5, 23.5, t);
     // 바닥까지 닿는 왕의 망토 (뒤쪽, 바람에 살짝 펄럭임) + 금 밑단
@@ -178,13 +180,17 @@ const NPCART = (function () {
     // 다리 + 장화
     for (const [lx, d] of [[-3.8, 0], [4.2, .6]]) {
       cel(c, () => { c.beginPath(); rr(c, lx - 3.2, -19, 6.4, 14, 3); }, NAVY, '#161d3a');
-      cel(c, () => { c.beginPath(); rr(c, lx - 4.2, -7 + d, 9, 7, 2.4); }, '#1e2547', '#10152b');
+      cel(c, () => { c.beginPath(); rr(c, lx - 4.2, -7 + d, 9, 7, 2.4); }, '#6a4630', '#3e2818');
       c.fillStyle = GOLD; c.fillRect(lx - 4.2, -7 + d, 9, 1.5);
     }
     // 아이보리 튜닉 + 벨트
     cel(c, () => { c.beginPath(); rr(c, -9.5, top, 19, 20.5, 5.5); }, IVORY, IVORYS);
     c.fillStyle = '#1a1f3d'; c.fillRect(-9.5, -21, 19, 3.2); c.fillStyle = GOLD; c.fillRect(-2.4, -21.4, 4.8, 4); stroke(c);
-    hourglass(c, 0, top + 7, 6, 9.4, t);   // 가슴 모래시계 브로치
+    // 가슴 황동 회중시계 + 사슬
+    c.strokeStyle = GOLDS; c.lineWidth = 1; c.beginPath(); c.moveTo(0, top + 2.4); c.quadraticCurveTo(-7, top + 7, -7.6, top + 13); c.stroke();
+    c.beginPath(); c.arc(0, top + 8.6, 4.8, 0, Math.PI * 2); c.fillStyle = GOLD; c.fill(); stroke(c);
+    c.beginPath(); c.arc(0, top + 8.6, 3.4, 0, Math.PI * 2); c.fillStyle = '#f4f1e8'; c.fill();
+    c.strokeStyle = '#3a2a1a'; c.lineWidth = .9; c.beginPath(); c.moveTo(0, top + 8.6); c.lineTo(Math.cos(t * .8) * 2.6, top + 8.6 + Math.sin(t * .8) * 2.6); c.moveTo(0, top + 8.6); c.lineTo(0, top + 6.4); c.stroke();
     // 겉옷 앞자락 (양쪽으로 열림) + 금 단
     const panelL = () => { c.beginPath(); c.moveTo(-10.5, top - .5); c.lineTo(-16 + sway * .4, -9 + flap * .6); c.lineTo(-5, -9.6); c.lineTo(-3.8, top + 3); c.closePath(); };
     const panelR = () => { c.beginPath(); c.moveTo(10.5, top - .5); c.lineTo(16 + sway * .6 + flap * .8, -9 - flap * .8); c.lineTo(5.4, -9.6); c.lineTo(3.8, top + 3); c.closePath(); };
@@ -198,12 +204,15 @@ const NPCART = (function () {
     limb(c, -9, top + 4, -12.5 + sway * .5, top + 15, 6, ROBE); hand(c, -12.6 + sway * .5, top + 17.2, 2.7);
     limb(c, 9.5, top + 4, 13.4 - sway * .5, top + 14.5, 6, ROBE); hand(c, 13.6 - sway * .5, top + 16.8, 2.7);
     c.fillStyle = GOLD; c.fillRect(-15, top + 12.6, 5, 2); c.fillRect(11, top + 12, 5, 2);
-    for (const px of [-9.6, 9.8]) { c.beginPath(); ellp(c, px, top + 3.4, 3, 3); c.fillStyle = GOLD; c.fill(); stroke(c); }
+    gear(c, -9.8, top + 3.6, 4, 7, t * .6, '#c9a24b', '#8a6a2a'); gear(c, 10, top + 3.6, 4, 7, -t * .6, '#c9a24b', '#8a6a2a');
+    // 겉옷 황동 단추
+    c.fillStyle = GOLD; for (const by of [top + 4, top + 11]) for (const bx of [-5.6, 5.8]) { c.beginPath(); ellp(c, bx, by, 1.1, 1.1); c.fill(); }
     // 크로노스: 시간의 낫 지팡이 (금빛 초승달 날) — 오른손에 쥠
     const sx0 = 13.6 - sway * .5, sy0 = top + 16.8, stx = 18.5, sty = -70;
     limb(c, sx0 + .4, -1, stx, sty, 2.8, '#8a6a3a');
     cel(c, () => { c.beginPath(); c.moveTo(stx - 2.4, sty + 1); c.bezierCurveTo(stx - 4, sty - 17, stx + 14, sty - 17, stx + 13.5, sty + 6); c.bezierCurveTo(stx + 9, sty - 6, stx + 4, sty - 7, stx + 1.8, sty + 3); c.closePath(); }, GOLD, GOLDS, -1.2, -1.6);
     c.beginPath(); ellp(c, stx, sty + 2.4, 3, 3); c.fillStyle = '#7fb4ff'; c.fill(); stroke(c);
+    gear(c, stx + .4, sty + 13, 3.8, 6, t * .7, '#c9a24b', '#8a6a2a');
     hand(c, sx0, sy0 + .4, 2.9);
     // ---- 머리 ----
     // 뒷머리 (뾰족한 금발)
@@ -234,25 +243,21 @@ const NPCART = (function () {
   // ================= 아르온 =================
   function drawArron(c, o, t) {
     const br = Math.sin(t * 1.7) * .6, sit = !!o.sit;
-    const GOLD = '#e9c46a', HAIR = '#5c3278', HAIRS = '#3b2150', HAIRL = '#a47bd0', JACKET = '#c2407e', JACKS = '#8c2a5a', DARK = '#2b2230';
+    const GOLD = '#e9c46a', HAIR = '#5c3278', HAIRS = '#3b2150', HAIRL = '#a47bd0', JACKET = '#a8325e', JACKS = '#6e1f3c', DARK = '#2b2230';
     const top = (sit ? -29 : -37) - br * .5, hy = top - 15;
     c.save();
     if (sit) { c.translate(0, 0); c.rotate(-.07); } // 삐딱하게 기댄 자세
-    // 코이오스: 밤하늘 별자리 망토
+    // 코이오스: 가죽 망토 + 황동 별자리 아스트롤라베
     const cw = Math.sin(t * 1.5), cb = sit ? -2 : -6;
-    cel(c, () => { c.beginPath(); c.moveTo(-8, top); c.quadraticCurveTo(-24, top + 2, -25.5 + cw, cb); c.lineTo(-18 + cw * .5, cb - 5); c.lineTo(-12, cb); c.lineTo(-4, cb - 5); c.lineTo(11, top + 1); c.closePath(); }, '#2b3170', '#1a1e4a');
-    for (const d of [-1, 1]) cel(c, () => { c.beginPath(); c.moveTo(d * 5, top + 5); c.lineTo(d * 24, hy + 3); c.quadraticCurveTo(d * 21, top + 2, d * 14, top + 8); c.closePath(); }, '#3a428c', '#252a62');
-    c.fillStyle = '#fff6c8'; star4(c, -19.5, hy + 8.6, 2.6, 1); c.fill(); star4(c, 19.5, hy + 8.6, 2.6, 1); c.fill();
-    { const cp = [[-14, top + 6], [-20, top + 12], [-16, top + 18], [-21 + cw * .6, cb - 7]];
-      c.strokeStyle = 'rgba(190,225,255,.75)'; c.lineWidth = .8; c.beginPath(); cp.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.stroke();
-      c.fillStyle = '#fff6c8'; for (const [px, py] of cp) { star4(c, px, py, 2.4, .9); c.fill(); } }
-    // 뒷머리: 단발
-    cel(c, () => {
-      c.beginPath(); c.moveTo(-15.4, hy - 3); c.bezierCurveTo(-18, hy - 19, 18, hy - 19, 16, hy - 2);
-      c.lineTo(15.4, hy + 11.5); c.lineTo(7, hy + 12.5); c.lineTo(-8, hy + 12.5); c.lineTo(-15.4, hy + 11); c.closePath();
-    }, HAIR, HAIRS, -1.4, -2.2);
-    // 저격총 (뒤에 기대어 세워 둠 / 서 있을 땐 등에 멘 모양)
-    if (o.rifle) { if (sit) rifle(c, -19, -3, -1.28, t, 80); else rifle(c, -13, -9, -1.2, t, 78); }
+    cel(c, () => { c.beginPath(); c.moveTo(-8, top); c.quadraticCurveTo(-24, top + 2, -25.5 + cw, cb); c.lineTo(-18 + cw * .5, cb - 5); c.lineTo(-12, cb); c.lineTo(-4, cb - 5); c.lineTo(11, top + 1); c.closePath(); }, '#6b4a36', '#43291c');
+    for (const d of [-1, 1]) cel(c, () => { c.beginPath(); c.moveTo(d * 5, top + 5); c.lineTo(d * 24, hy + 3); c.quadraticCurveTo(d * 21, top + 2, d * 14, top + 8); c.closePath(); }, '#7d5a40', '#4d3022');
+    c.fillStyle = GOLD; for (const d of [-1, 1]) for (const k of [0, 1]) { c.beginPath(); ellp(c, d * (17 + k * 3), hy + 6.4 + k * 1.2, 1.2, 1.2); c.fill(); }
+    { // 망토 등판: 황동 아스트롤라베 (별자리 고리 + 톱니)
+      const ax0 = -17.4, ay0 = top + 14 + cw * .3;
+      c.beginPath(); c.arc(ax0, ay0, 6.4, 0, Math.PI * 2); c.fillStyle = '#4d3022'; c.fill(); c.strokeStyle = GOLD; c.lineWidth = 1.6; c.stroke();
+      c.strokeStyle = 'rgba(255,225,150,.85)'; c.lineWidth = .8; c.beginPath(); c.arc(ax0, ay0, 3.4, 0, Math.PI * 2); c.moveTo(ax0 - 6, ay0); c.lineTo(ax0 + 6, ay0); c.moveTo(ax0, ay0 - 6); c.lineTo(ax0, ay0 + 6); c.stroke();
+      c.fillStyle = '#fff6c8'; star4(c, ax0 + 1.6, ay0 - 1.8, 2, .8); c.fill();
+      gear(c, ax0 - 6.4, ay0 + 6.4, 3.6, 7, t * .6, '#c9a24b', '#8a6a2a'); }
     // 다리
     if (sit) {
       // 옆으로 앉은 자세: 허벅지가 앞으로, 정강이는 늘어뜨림
@@ -305,12 +310,14 @@ const NPCART = (function () {
     cel(c, () => { c.beginPath(); c.moveTo(-14.2, hy - 5); c.lineTo(-16.6, hy + 1); c.lineTo(-16.2, hy + 11); c.lineTo(-12.8, hy + 9); c.lineTo(-12.4, hy + 2); c.closePath(); }, HAIR, HAIRS, -1, -1.6);
     c.strokeStyle = HAIRL; c.lineWidth = 1.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(-10, hy - 13.4); c.quadraticCurveTo(-2, hy - 16.6, 6, hy - 15); c.stroke();
     c.fillStyle = '#e9c46a'; c.beginPath(); c.moveTo(11, hy - 7); c.lineTo(15.4, hy - 6.4); c.lineTo(14.8, hy - 4.4); c.lineTo(10.4, hy - 5); c.closePath(); c.fill(); stroke(c);
-    // 코이오스: 북극성 머리 장식 (큰 8방향 별)
+    // 코이오스: 황동 나침반 장식 (북극성 8방향 별)
     star4(c, 11.5, hy - 12.5, 6, 2, Math.PI / 4); c.fillStyle = GOLD; c.fill(); stroke(c);
-    star4(c, 11.5, hy - 12.5, 9.6 + Math.sin(t * 2.4) * .5, 2.3); c.fillStyle = '#fff6c8'; c.fill(); stroke(c);
+    star4(c, 11.5, hy - 12.5, 9.6 + Math.sin(t * 2.4) * .5, 2.3); c.fillStyle = '#e9c46a'; c.fill(); stroke(c);
+    c.beginPath(); c.arc(11.5, hy - 12.5, 2.4, 0, Math.PI * 2); c.fillStyle = '#fff6c8'; c.fill(); stroke(c);
     // 별자리 렌즈: 앞쪽 눈에 걸친 홀로그램 고리 + 옆에 뜨는 별자리
     c.beginPath(); c.arc(9.4, hy + 2.8, 6.4, 0, Math.PI * 2); c.fillStyle = 'rgba(127,216,255,.18)'; c.fill();
-    c.strokeStyle = OUT; c.lineWidth = 2.8; c.stroke(); c.strokeStyle = '#7fd8ff'; c.lineWidth = 1.4; c.stroke();
+    c.strokeStyle = OUT; c.lineWidth = 3.6; c.stroke(); c.strokeStyle = '#d9b250'; c.lineWidth = 2.2; c.stroke();
+    c.strokeStyle = GOLDS; c.lineWidth = .9; c.beginPath(); c.moveTo(14.4, hy + 4); c.quadraticCurveTo(17, hy + 8, 16, hy + 12); c.stroke();
     const ly = hy + 11 + Math.sin(t * 1.9) * 1.1, pts = [[16.5, ly - 5], [21.5, ly - 1], [18.5, ly + 4], [23, ly + 7]];
     c.strokeStyle = 'rgba(127,216,255,.9)'; c.lineWidth = 1; c.beginPath(); c.moveTo(15.6, hy + 3.6); pts.forEach(([px, py]) => c.lineTo(px, py)); c.stroke();
     for (const [px, py] of pts) { c.beginPath(); ellp(c, px, py, 1.5, 1.5); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#3f8fc4'; c.lineWidth = .7; c.stroke(); }
@@ -327,8 +334,10 @@ const NPCART = (function () {
     c.save(); c.translate(jit, 0);
     // 아틀라스: 어깨 위로 짊어진 큰 천구 + 황동 지지대 — 하늘의 하중
     limb(c, -7, top + 12, -20, top - 4, 3.4, '#c9a24b'); limb(c, 2, top + 6, -12, top - 14, 3.4, '#c9a24b');
-    armillary(c, -16, top - 13, 19.5, t, '#6d90e0', '#4560a8');
-    c.fillStyle = '#fff6c8'; for (const [px, py, pr] of [[-29, -13, 3], [-24, -26, 2.4], [-30, -1, 2.2]]) { star4(c, px, top + py, pr, pr * .4); c.fill(); }
+    armillary(c, -16, top - 13, 19.5, t, '#7a5a3a', '#4a3524');
+    // 증기 배출관 + 피어오르는 증기
+    limb(c, -24, top - 25, -27, top - 36, 3.6, '#b8742f'); c.fillStyle = GOLD; c.fillRect(-29.4, top - 38.4, 5.6, 2.4);
+    for (let k = 0; k < 3; k++) { const q = (t * .45 + k / 3) % 1; c.fillStyle = `rgba(238,243,248,${.7 * (1 - q)})`; c.beginPath(); ellp(c, -27 + Math.sin(q * 7 + k * 2) * 2.4, top - 41 - q * 18, 2.4 + q * 3.4, 2.4 + q * 3.4); c.fill(); }
     // 뒷머리
     cel(c, () => { c.beginPath(); c.moveTo(-16, hy + 6); c.bezierCurveTo(-21, hy - 12, -8, hy - 20, 0, hy - 19); c.bezierCurveTo(10, hy - 20, 20, hy - 12, 16.4, hy + 6); c.lineTo(10, hy + 3); c.lineTo(-10, hy + 3); c.closePath(); }, HAIR, HAIRS, -1.4, -2.2);
     // 다리 + 작업화
