@@ -124,19 +124,29 @@ function addMeetingNPCs() {
   for (const n of list) { n.talk = MEETING_TALK[n.who]; World.add(n); }
   return list;
 }
+// 인물 소개 창 (처음 만날 때)
+const PROFILES = {
+  eon: { title: '에온', en: '티탄 크로노스의 계보 · 아다마스의 리더', body: '크로노스는 올림포스 이전 시대를 다스린 티탄의 왕.\n낫과 시간이 상징이다.\n\n그 계보를 이은 에온은 시간의 낫을 지팡이 삼아\n레지스탕스를 이끈다.' },
+  arron: { title: '아르온', en: '티탄 코이오스의 계보 · 아다마스의 정보통', body: '코이오스는 지성과 탐구의 티탄.\n하늘의 축인 북극성을 상징한다.\n\n별을 읽듯 제니스의 신호를 읽어 내는\n아다마스의 눈. 저격총을 다룬다.' },
+  elyum: { title: '엘륨', en: '티탄 아틀라스의 계보 · 아다마스의 개발자', body: '아틀라스는 두 어깨로 하늘을 떠받치는 티탄.\n\n천구 장치를 짊어진 엘륨은\n아다마스의 장비를 떠받친다.\n소심하지만 솜씨는 최고다.' },
+};
+const introduce = who => UI.infoBox({ who, wait: .8, ...PROFILES[who] });
 SCRIPTS.A1 = async () => {
   addMeetingNPCs();
   lock(true); UI.cinemaTarget = 1;
   await wait(.6);
   await say('sys', '제니스의 판도라 공장이 평소와 다른 낌새를 보인 지 일주일째가 지났다.');
+  await introduce('eon');
   await say('eon', '아르온의 정보대로 제니스에서 분주한 모습을 보이기 시작했어. 프로메, 작전을 실행할 때가 됐어.');
   await say('eon', '프로메... 너에게 큰 부담을 준 것 같아 미안하구나.');
   await say('prome', '나도 오랫동안 준비해 온 일이야. 미안한 마음 갖지 마.');
+  await introduce('arron');
   await say('arron', '프로메, 나가기 전에 훈련장에서 마지막 훈련을 해 보는 건 어때?');
   await say('arron', '길은 테우스가 알려줄 거야. ...맞다, \'제니스행 비행선 패스키\' 챙기는 것도 잊지 말고.');
   await say('teus', '안녕 프로메!');
   await say('teus', '일단 \'비행선 패스키\'부터 챙기러 가 보자!');
   UI.cinemaTarget = 0;
+  await introduce('elyum');
   await UI.infoBox({ title: '테우스', en: 'Teus', icon: teusIcon, body: '아다마스의 엘륨이 만든 AI 로봇 길잡이.\n프로메의 곁을 떠다니며 길을 안내하고, 중요한 물건을 스캔해 알려준다.' });
   await say('teus', '일단 회의장 안쪽으로 가 보자.');
   UI.hint = [['← →', '이동'], ['F', '가까이에서 대화'], ['Esc', '일시정지']];

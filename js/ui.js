@@ -1,11 +1,13 @@
 'use strict';
 // ===== UI: 대화창 · 설명창 · 말풍선 · 홀로그램 · 페이드 · 모듈 창 =====
+// 아군 초상화: 머리 주변 소품까지 보이도록 살짝 뒤로 뺀다
+const npcBust = (who, extra) => c => { c.scale(.86, .86); drawChibi(c, 0, 59, 1, { ...NPC_LOOK[who], ...extra }, G.t); };
 const SPK = {
   prome: { name: '프로메', color: '#ff8a93', head: (c) => drawProme(c, 0, 52, 1, { t: G.t }) },
   teus: { name: '테우스', color: '#5ff3ff', head: (c) => drawTeus(c, 0, 4, G.t, { red: UI.teusRed }), blip: 'teus' },
-  eon: { name: '에온', color: '#8fa8ff', head: (c) => drawChibi(c, 0, 52, 1, NPC_LOOK.eon, G.t) },
-  arron: { name: '아르온', color: '#ff8cc6', head: (c) => drawChibi(c, 0, 52, 1, { ...NPC_LOOK.arron, rifle: false }, G.t) },
-  elyum: { name: '엘륨', color: '#8fe39a', head: (c) => drawChibi(c, 0, 52, 1, NPC_LOOK.elyum, G.t) },
+  eon: { name: '에온', color: '#8fa8ff', head: npcBust('eon') },
+  arron: { name: '아르온', color: '#ff8cc6', head: npcBust('arron', { rifle: false }) },
+  elyum: { name: '엘륨', color: '#8fe39a', head: npcBust('elyum') },
   helte: { name: '헬테', color: '#9dffb8', head: (c) => drawHelte(c, 0, 66, 1, { t: G.t }) },
   pandora: { name: 'PANDORA UNIT', color: '#ff5d6c', head: (c) => drawPandora(c, 0, 58, 1, { t: G.t }) },
   sys: { name: '', color: '#cfd8dc' },
@@ -182,13 +184,13 @@ const UI = {
     c.restore();
   },
 
-  drawInfo(c, f) {
-    const w = 560, h = 300 + (f.extraH || 0), x = W / 2 - w / 2, y = H / 2 - h / 2 - 20;
+  // 설명창 바탕: 짙은 청록 + 홀로그램 격자 (노션 컬러 레퍼런스). 호출한 쪽에서 c.restore() 한다
+  infoFrame(c, f, w, h) {
+    const x = W / 2 - w / 2, y = H / 2 - h / 2 - 20;
     const k = easeOut(clamp(f.k, 0, 1));
     c.save();
     c.fillStyle = `rgba(0,0,0,${.45 * k})`; c.fillRect(0, 0, W, H);
     c.translate(0, H / 2 - 20); c.scale(1, Math.max(.001, k)); c.translate(0, -(H / 2 - 20));
-    // 바탕: 짙은 청록 + 홀로그램 격자 (노션 컬러 레퍼런스)
     c.fillStyle = 'rgba(4,34,38,.95)'; rrect(c, x, y, w, h, 12); c.fill();
     c.save(); rrect(c, x, y, w, h, 12); c.clip();
     c.strokeStyle = 'rgba(95,243,255,.12)'; c.lineWidth = 1;
@@ -197,6 +199,33 @@ const UI = {
     for (let gy = y - 28 + off; gy < y + h; gy += 28) { c.beginPath(); c.moveTo(x, gy); c.lineTo(x + w, gy); c.stroke(); }
     c.restore();
     c.shadowColor = '#5ff3ff'; c.shadowBlur = 18; c.strokeStyle = '#5ff3ff'; c.lineWidth = 3; rrect(c, x, y, w, h, 12); c.stroke(); c.shadowBlur = 0;
+    return { x, y };
+  },
+  infoPrompt(c, f, x, y) {
+    if (f.phase !== 'show' || f.t <= (f.wait ?? 1.4)) return;
+    c.textAlign = 'center'; c.globalAlpha = .55 + Math.sin(G.t * 5) * .45; c.fillStyle = '#5ff3ff'; c.font = font(15, true);
+    c.fillText('아무 키나 누르세요', x, y); c.globalAlpha = 1; c.textAlign = 'left';
+  },
+  // 인물 소개 창: 왼쪽 전신 그림, 오른쪽 이름 · 계보 · 설명
+  drawProfile(c, f) {
+    const w = 780, h = 340, { x, y } = this.infoFrame(c, f, w, h), sp = SPK[f.who];
+    c.save(); rrect(c, x + 22, y + 22, 236, h - 44, 10); c.fillStyle = 'rgba(255,255,255,.07)'; c.fill(); c.clip();
+    c.translate(x + 140, y + h - 40); drawShadow(c, 0, 0); c.scale(2.8, 2.8); drawChibi(c, 0, 0, 1, NPC_LOOK[f.who], G.t);
+    c.restore();
+    const tx = x + 290;
+    c.textAlign = 'left';
+    c.fillStyle = '#ffffff'; c.font = font(34, true); c.fillText(f.title, tx, y + 70);
+    c.fillStyle = sp.color; c.font = font(18, true); c.fillText(f.en, tx, y + 104);
+    c.fillStyle = 'rgba(95,243,255,.4)'; c.fillRect(tx, y + 122, w - 320, 2);
+    c.fillStyle = '#e6fbff'; c.font = font(18);
+    wrapText(c, f.body, w - 320).forEach((l, i) => c.fillText(l, tx, y + 158 + i * 30));
+    this.infoPrompt(c, f, tx + (w - 320) / 2, y + h - 22);
+    c.restore();
+  },
+
+  drawInfo(c, f) {
+    if (f.who) return this.drawProfile(c, f);
+    const w = 560, h = 300 + (f.extraH || 0), { x, y } = this.infoFrame(c, f, w, h);
     c.textAlign = 'center';
     let ty = y + 46;
     if (f.icon) { f.icon(c, W / 2, y + 52); ty = y + 112; }
@@ -205,10 +234,7 @@ const UI = {
     c.textAlign = 'left'; c.fillStyle = '#e6fbff'; c.font = font(18);
     const lines = wrapText(c, f.body, w - 70);
     lines.forEach((l, i) => c.fillText(l, x + 35, ty + 64 + i * 28));
-    if (f.phase === 'show' && f.t > (f.wait ?? 1.4)) {
-      c.textAlign = 'center'; c.globalAlpha = .55 + Math.sin(G.t * 5) * .45; c.fillStyle = '#5ff3ff'; c.font = font(15, true);
-      c.fillText('아무 키나 누르세요', W / 2, y + h - 18); c.globalAlpha = 1; c.textAlign = 'left';
-    }
+    this.infoPrompt(c, f, W / 2, y + h - 18);
     c.restore();
   },
 
