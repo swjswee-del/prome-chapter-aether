@@ -41,7 +41,7 @@ const Game = {
     G.flags = {}; World.player = null; Mods.reset(); G.bossRush = null; G.bossRushLoadout = false;
     LoadingScene.start(() => Game.goto('A1', { fromBlack: true }), 0);
   },
-  // 보스 도전 (클리어 후 타이틀에서 해금): 모든 모듈 사용 가능
+  // 보스 도전 (클리어 후 타이틀에서 해금): 기본 모듈 + 보스를 쓰러뜨려 모은 모듈 (bossrush.js)
   bossRush() { BossRush.start(); },
   // 맵 이동: 페이드 아웃 → 로드 → 스크립트 실행 → 페이드 인 (규칙 2)
   async goto(id, opt = {}) {

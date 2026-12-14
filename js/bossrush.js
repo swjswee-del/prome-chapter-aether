@@ -9,14 +9,27 @@ const BossRush = {
     if (best) { r[id] = sec; try { localStorage.setItem('prome_boss_rec', JSON.stringify(r)); } catch (e) { } }
     return best;
   },
+  // ----- 모듈 수집: 보스 모듈(출처가 「○○의 …」인 것)은 그 보스를 쓰러뜨려야 얻는다. 나머지는 기본 제공 -----
+  rng: Math.random, // QA 에서 바꿔 끼운다
+  pool(def) { return Object.keys(MODULES).filter(id => MODULES[id].from.startsWith(def.name + '의 ')); },
+  got() { try { const a = JSON.parse(localStorage.getItem('prome_mods_got') || '[]'); return Array.isArray(a) ? a.filter(id => MODULES[id]) : []; } catch (e) { return []; } },
+  saveGot(id) { const a = this.got(); if (!a.includes(id)) { a.push(id); try { localStorage.setItem('prome_mods_got', JSON.stringify(a)); } catch (e) { } } },
+  // 보스 격파 보상: 그 보스의 모듈 N종 중 하나를 1/N 로 뽑는다 (이미 가진 것이 나오면 '이미 보유 중')
+  roll(def) {
+    const pool = this.pool(def); if (!pool.length) return null;
+    const id = pool[Math.min(pool.length - 1, Math.floor(this.rng() * pool.length))], dup = Mods.owned.includes(id);
+    if (!dup) { Mods.give(id, true); this.saveGot(id); }
+    return { id, dup, have: pool.filter(k => Mods.owned.includes(k)).length, total: pool.length };
+  },
   // 타이틀 → 보스 도전
   start() {
     G.flags = {}; World.player = null;
     if (!G.bossRushLoadout) { Mods.reset(); Mods.eq = { red: 'cannon', green: 'regen', blue: 'swift' }; G.bossRushLoadout = true; }
-    // 보스 도전에서는 모든 모듈 사용 가능 (계열별로 정렬)
-    const order = { red: 0, green: 1, blue: 2 };
-    for (const id of Object.keys(MODULES)) Mods.give(id, true);
-    Mods.owned.sort((a, b) => order[MODULES[a].slot] - order[MODULES[b].slot]);
+    // 기본 제공 모듈 + 보스 도전에서 모은 모듈만 보유. 모듈 창에는 전체를 계열별로 보여 주고 얻지 못한 것은 ???
+    const order = { red: 0, green: 1, blue: 2 }, got = this.got();
+    Mods.known = Object.keys(MODULES).sort((a, b) => order[MODULES[a].slot] - order[MODULES[b].slot]);
+    Mods.owned = Mods.known.filter(id => !modSource(id) || got.includes(id));
+    for (const k of Object.keys(Mods.eq)) if (Mods.eq[k] && !Mods.owned.includes(Mods.eq[k])) Mods.eq[k] = null;
     this.select();
   },
   select() { G.bossRush = null; Mods.locked = {}; Music.play('title'); BossSelectScene.start(); },
@@ -33,6 +46,9 @@ const BossRush = {
     LoadingScene.start(() => Game.goto(id, { fromBlack: true }), def.order % 6);
   },
 };
+
+// 모듈의 출처 보스 이름 (보스 도전 격파 보상이면). 기본 제공 모듈이면 null
+function modSource(id) { const d = Object.values(BOSSES).find(b => MODULES[id].from.startsWith(b.name + '의 ')); return d ? d.name : null; }
 
 async function bossFight(def) {
   const Cls = def.cls();
@@ -60,8 +76,15 @@ async function bossFight(def) {
     await wait(1.2);
     for (const [who, text] of def.outro || []) await say(who, text);
     const best = BossRush.saveRec(def.id, sec);
+    const pool = BossRush.pool(def), before = pool.filter(k => Mods.owned.includes(k)).length;
+    if (pool.length && before < pool.length) {
+      const g = BossRush.roll(def), md = MODULES[g.id], slot = SLOTS.find(s => s.key === md.slot).name;
+      if (g.dup) { sfx('close'); await UI.choiceBox('이미 보유 중인 모듈입니다', `${md.name} · ${def.name}의 모듈 ${g.have}/${g.total}`, ['확인']); }
+      else { sfx('pickup'); UI.flash('#fff', .4); await UI.choiceBox('새 모듈 획득!', `${md.name} [${slot}] · ${def.name}의 모듈 ${g.have}/${g.total}`, ['확인']); }
+    }
+    const all = pool.length && pool.every(k => Mods.owned.includes(k));
     sfx('clear');
-    r = await UI.choiceBox('클리어!', `기록 ${sec.toFixed(1)}초${best ? '  · 최고 기록!' : `  (최고 ${BossRush.recs()[def.id].toFixed(1)}초)`}`, ['다시 도전', '보스 선택']);
+    r = await UI.choiceBox('클리어!', `기록 ${sec.toFixed(1)}초${best ? '  · 최고 기록!' : `  (최고 ${BossRush.recs()[def.id].toFixed(1)}초)`}${all ? '  · 모듈 전부 수집' : ''}`, ['다시 도전', '보스 선택']);
   }
   World.onPlayerDown = null;
   if (r === 0) return Game.goto('BR_' + def.id);
@@ -110,6 +133,8 @@ const BossSelectScene = {
       pg.addColorStop(0, d.color + '55'); pg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = pg; c.fillRect(r.x, r.y, r.w, 210);
       try { d.portrait(c, r.x + r.w / 2, r.y + 186, r.w < 200 ? 1.55 : 1.7); } catch (e) { }
       c.restore();
+      const pl = BossRush.pool(d);
+      if (pl.length) { const hv = pl.filter(k => Mods.owned.includes(k)).length; c.fillStyle = hv === pl.length ? '#ffe08a' : 'rgba(0,0,0,.55)'; rrect(c, r.x + 12, r.y + 14, 64, 22, 6); c.fill(); c.fillStyle = hv === pl.length ? '#1b1b24' : '#cfefff'; c.font = font(12, true); c.fillText(`◆ ${hv}/${pl.length}`, r.x + 44, r.y + 30); }
       if (d.event) { c.fillStyle = '#ffd93d'; rrect(c, r.x + r.w - 64, r.y + 14, 52, 22, 6); c.fill(); c.fillStyle = '#1b1b24'; c.font = font(12, true); c.fillText('EVENT', r.x + r.w - 38, r.y + 30); }
       c.fillStyle = '#fff'; c.font = font(22, true, true); c.fillText(d.name, r.x + r.w / 2, r.y + 230);
       c.fillStyle = 'rgba(220,235,255,.75)'; c.font = font(13); c.fillText(d.ref, r.x + r.w / 2, r.y + 252);

@@ -52,8 +52,9 @@ const MODULES = {
 KEYMAP.decoy = ['KeyC'];
 // [MOD:decoy] 끝
 const Mods = {
-  owned: [], eq: { red: null, green: null, blue: null }, locked: {},
-  reset() { this.owned = []; this.eq = { red: null, green: null, blue: null }; this.locked = {}; },
+  // known: 보스 도전에서 모듈 창에 보여 줄 전체 목록 (얻지 못한 것은 ??? 로 표시). 스토리에서는 null = 보유한 것만
+  owned: [], eq: { red: null, green: null, blue: null }, locked: {}, known: null,
+  reset() { this.owned = []; this.eq = { red: null, green: null, blue: null }; this.locked = {}; this.known = null; },
   has(id) { return Object.values(this.eq).includes(id); },
   give(id, quiet) {
     if (this.owned.includes(id)) return;
@@ -85,7 +86,8 @@ function fitText(c, text, x, y, maxW, px, bold) {
   if (c.measureText(text).width > maxW) { let t = text; while (t.length > 1 && c.measureText(t + '…').width > maxW) t = t.slice(0, -1); text = t + '…'; }
   c.fillText(text, x, y);
 }
-const modList = m => Mods.owned.filter(id => MODULES[id].slot === SLOTS[m.tab].key);
+const modList = m => (Mods.known || Mods.owned).filter(id => MODULES[id].slot === SLOTS[m.tab].key);
+const modGot = id => Mods.owned.includes(id);
 const modFirstTab = () => { const i = SLOTS.findIndex(s => Mods.owned.some(id => MODULES[id].slot === s.key)); return i < 0 ? 0 : i; };
 const modTabRect = i => ({ x: MOD_GEO.ix + i * 140, y: MOD_GEO.tabY, w: 132, h: 34 });
 const modRowRect = (m, i) => ({ x: MOD_GEO.ix, y: MOD_GEO.listY + (i - m.scroll) * MOD_GEO.rowS, w: 412, h: MOD_GEO.rowH });
@@ -140,6 +142,7 @@ UI.modInput = function (m, equip, free) {
     if (maxS && m.drag) { const th = bar.h * MOD_GEO.vis / n; scrollTo(Math.round((mp.y - bar.y - th / 2) / (bar.h - th) * maxS)); }
   }
   list = modList(m);
+  if (doEquip && list.length && !modGot(list[m.sel])) { m.msg = '아직 얻지 못한 모듈이에요 · 보스를 쓰러뜨려 모아 보세요'; m.msgT = 2; sfx('warn'); doEquip = false; }
   if (doEquip && list.length) {
     if (free) Mods.locked = {};
     const r = Mods.toggle(list[m.sel]);
@@ -181,10 +184,11 @@ UI.drawModules = function (c, m) {
   // 탭 (오른쪽 위)
   SLOTS.forEach((s, i) => {
     const r = modTabRect(i), on = i === m.tab, cnt = Mods.owned.filter(id => MODULES[id].slot === s.key).length;
+    const all = Mods.known ? Mods.known.filter(id => MODULES[id].slot === s.key).length : 0;
     c.fillStyle = on ? s.color + '33' : 'rgba(255,255,255,.05)'; rrect(c, r.x, r.y, r.w, r.h, 8); c.fill();
     c.strokeStyle = on ? s.color : 'rgba(255,255,255,.18)'; c.lineWidth = on ? 2.5 : 1; c.stroke();
     c.textAlign = 'center'; c.fillStyle = on ? '#fff' : cnt ? '#bcd' : 'rgba(255,255,255,.35)'; c.font = font(15, on);
-    c.fillText(`${s.name} ${cnt}`, r.x + r.w / 2, r.y + 23); c.textAlign = 'left';
+    c.fillText(all ? `${s.name} ${cnt}/${all}` : `${s.name} ${cnt}`, r.x + r.w / 2, r.y + 23); c.textAlign = 'left';
   });
   // 목록 (선택한 계열만)
   const iy = G2.listY;
@@ -199,6 +203,15 @@ UI.drawModules = function (c, m) {
     const md = MODULES[id], sel = i === m.sel, r = modRowRect(m, i), on = Mods.has(id), by = r.y;
     c.fillStyle = sel ? 'rgba(95,243,255,.16)' : 'rgba(255,255,255,.04)'; rrect(c, r.x, by, r.w, r.h, 10); c.fill();
     c.strokeStyle = sel ? '#5ff3ff' : 'rgba(255,255,255,.15)'; c.lineWidth = sel ? 2.5 : 1; c.stroke();
+    if (!modGot(id)) { // 얻지 못한 모듈: 이름 · 설명을 가리고 얻는 곳만 알려 준다
+      c.fillStyle = 'rgba(255,255,255,.08)'; c.beginPath(); c.arc(ix + 32, by + r.h / 2, 15, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.45)'; c.font = font(17, true); c.textAlign = 'center'; c.fillText('?', ix + 32, by + r.h / 2 + 6); c.textAlign = 'left';
+      c.fillStyle = 'rgba(255,255,255,.55)'; c.font = font(17, true); c.fillText('???', ix + 62, by + 22);
+      c.fillStyle = 'rgba(191,227,255,.45)'; c.font = font(12); c.fillText('아직 얻지 못한 모듈', ix + 62, by + 40);
+      const src = typeof modSource === 'function' && modSource(id);
+      c.fillStyle = 'rgba(255,255,255,.35)'; c.font = font(12); c.fillText(src ? `보스 도전 · ${src} 격파 보상` : '', ix + 62, by + 57);
+      return;
+    }
     drawModIcon(c, ix + 32, by + r.h / 2, id, 16);
     c.fillStyle = '#fff'; fitText(c, md.name, ix + 62, by + 22, on ? 250 : 336, 17, true);
     if (on) { c.fillStyle = slot.color; c.font = font(12, true); c.textAlign = 'right'; c.fillText('장착 중', ix + r.w - 14, by + 22); c.textAlign = 'left'; }
@@ -207,9 +220,9 @@ UI.drawModules = function (c, m) {
   });
   // 선택한 모듈의 상세 설명 (목록 줄에는 한 줄 요약만 보이므로 조작법 · 수치를 여기에 보여 준다)
   if (n) {
-    const md = MODULES[list[clamp(m.sel, 0, n - 1)]], dy = y + h - 120;
+    const sid = list[clamp(m.sel, 0, n - 1)], md = MODULES[sid], dy = y + h - 120;
     c.fillStyle = 'rgba(255,255,255,.05)'; rrect(c, x + 28, dy, w - 56, 62, 8); c.fill();
-    c.fillStyle = '#d6efff'; c.font = font(13); wrapText(c, md.how || md.desc, w - 84).slice(0, 3).forEach((ln, i) => c.fillText(ln, x + 42, dy + 20 + i * 17));
+    c.fillStyle = '#d6efff'; c.font = font(13); wrapText(c, modGot(sid) ? md.how || md.desc : '??? · 아직 얻지 못한 모듈입니다. 보스 도전에서 보스를 쓰러뜨리면 일정 확률로 얻습니다.', w - 84).slice(0, 3).forEach((ln, i) => c.fillText(ln, x + 42, dy + 20 + i * 17));
   }
   // 안내
   c.textAlign = 'center';
